@@ -125,6 +125,7 @@
       if (!form) return;
       e.preventDefault();
       const f = form.elements;
+      document.activeElement?.blur(); // si el foco sigue en el formulario, la lista no se repinta con el familiar nuevo
       change('POST', `/api/elders/${encodeURIComponent(form.dataset.elder)}/family`,
         { docType: f.docType.value, document: f.document.value.trim(), relation: f.relation.value },
         'Familiar añadido.');

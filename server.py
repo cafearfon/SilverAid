@@ -1796,6 +1796,9 @@ def main():
         return import_into_mongo(sys.argv[2] if len(sys.argv) > 2 else "", "--replace" in sys.argv)
     connect()
     prepare()
+    # La cola de conexiones por defecto (5) se llena cuando varios navegadores cargan la app a la vez (el service
+    # worker descarga todos los archivos al instalarse) y el sistema rechaza las demás: se amplía.
+    ThreadingHTTPServer.request_queue_size = 128
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     where = (f"MySQL {MYSQL['user']}@{MYSQL['host']}:{MYSQL['port']}/{MYSQL['database']}" if STORAGE == "mysql"
              else mongo_store.describe() if STORAGE == "mongo" else DATA)

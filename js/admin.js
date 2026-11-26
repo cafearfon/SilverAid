@@ -652,6 +652,7 @@
       if (!form) return;
       e.preventDefault();
       const f = form.elements;
+      document.activeElement?.blur(); // si el foco sigue en el formulario, la tabla no se repinta con el familiar nuevo
       changeFamily('POST', form.dataset.elder, null, { member: f.member.value, relation: f.relation.value }, 'Familiar añadido.');
     });
     $('family-accounts-body').addEventListener('click', (e) => {
