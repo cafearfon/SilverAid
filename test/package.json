@@ -1,0 +1,17 @@
+{
+  "name": "silveraid-tests",
+  "private": true,
+  "description": "Pruebas automáticas de SilverAid (API y navegador) con Playwright.",
+  "scripts": {
+    "test": "playwright test",
+    "test:api": "playwright test --project=api",
+    "test:e2e": "playwright test --project=chromium --project=mobile",
+    "test:ui": "playwright test --ui",
+    "report": "playwright show-report",
+    "install-browsers": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@types/node": "^22.0.0"
+  }
+}

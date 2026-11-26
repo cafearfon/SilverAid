@@ -28,3 +28,8 @@ data/
 .env
 mysql-data/
 mongo-data/
+
+# Pruebas (test/): datos del servidor de pruebas, resultados e informes
+test/.data/
+test/test-results/
+test/playwright-report/
