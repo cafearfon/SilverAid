@@ -174,6 +174,23 @@ test.describe('Cuidador/a', () => {
     expect((await register(request, { ...base, rutFile: big })).body.error).toContain('300 KB');
   });
 
+  test('el PDF del pase puede pesar hasta 400 KB (los demás, 300 KB)', async ({ request }) => {
+    const sized = (name: string, kb: number) => ({ name,
+      data: Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(kb * 1024 - 9)]).toString('base64') });
+    const base = { role: 'cuidador', password: PASSWORD, ...contact('Marta'), docType: 'CC', education: 'tecnico',
+      license: 'si', licenseVehicle: 'carro', licenseCategories: ['B1'] };
+    const tooBig = await register(request, { ...base, username: uniq('cui'), document: docNumber(), licenseFile: sized('pase.pdf', 401) });
+    expect(tooBig.body.error).toContain('no puede pesar más de 400 KB');
+    expect((await register(request, { ...base, username: uniq('cui'), document: docNumber(), rutFile: sized('rut.pdf', 350) })).body.error)
+      .toContain('300 KB');
+    const username = uniq('cui');
+    ok(await register(request, { ...base, username, document: docNumber(), licenseFile: sized('pase.pdf', 400) }), 201);
+    const s = await login(request, username, PASSWORD);
+    expect(ok(await call(request, 'GET', '/api/me', { token: s.token })).user.attachments.pase).toBe('pase.pdf');
+    // También al subirlo (o reemplazarlo) desde «Mis documentos».
+    ok(await call(request, 'POST', '/api/me/documents', { token: s.token, body: { kind: 'pase', file: sized('pase-2.pdf', 400) } }));
+  });
+
   test('no acepta dos cuentas con el mismo documento', async ({ request }) => {
     const cg = await registerCaregiver(request);
     const res = await register(request, { role: 'cuidador', username: uniq('cui'), password: PASSWORD, ...contact('Otra'),

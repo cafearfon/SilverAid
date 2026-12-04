@@ -94,6 +94,10 @@
               <label data-for="carro"><input type="checkbox" name="licenseCat" value="C2"> C2</label>
               <label data-for="carro"><input type="checkbox" name="licenseCat" value="C3"> C3</label>
             </fieldset>
+            <label class="file-field">Pase de conducción escaneado (PDF)
+              <input name="licenseFile" type="file" accept="application/pdf,.pdf">
+              <small class="muted">Las dos caras del pase en un solo PDF de máximo 400 KB. Puede subirlo ahora o después desde «Mis documentos».</small>
+            </label>
           </div>
         </section>
 
@@ -105,9 +109,6 @@
           <label class="file-field">Documento de identidad escaneado
             <input name="documentFile" type="file" accept="application/pdf,.pdf">
             <small class="muted">Las dos caras del documento en un solo PDF.</small>
-          </label>
-          <label class="file-field" id="doc-license" hidden>Pase de conducción escaneado
-            <input name="licenseFile" type="file" accept="application/pdf,.pdf">
           </label>
           <label class="file-field">RUT ante la DIAN
             <input name="rutFile" type="file" accept="application/pdf,.pdf">
@@ -167,21 +168,20 @@
       /** Vehículos del pase sin ninguna categoría marcada. */
       const vehiclesWithoutCat = () => vehicles().filter((v) => !visibleCats().some((l) => l.dataset.for === v && l.querySelector('input').checked));
       const licensed = () => f.license.value === 'si';
+      const LICENSE_KB = 400; // el PDF del pase puede pesar más que los demás (300 KB)
 
-      // «Sí» al pase despliega vehículo y categorías, y pide el PDF del pase.
+      // «Sí» al pase despliega vehículo, categorías y el PDF del pase.
       function sync() {
         document.getElementById('license-fields').hidden = !licensed();
         const vs = vehicles();
         document.getElementById('license-cats').hidden = !vs.length;
         form.querySelectorAll('#license-cats label').forEach((l) => { l.hidden = !vs.includes(l.dataset.for); });
-        document.getElementById('doc-license').hidden = !licensed();
       }
       form.addEventListener('change', sync);
 
-      /** Documentos que corresponden: [campo, descripción]. */
+      /** PDF del paso «Documentos»: [campo, descripción]. El del pase va en «Perfil». */
       const docs = () => [
         ['documentFile', 'su documento de identidad'],
-        ...(licensed() ? [['licenseFile', 'su pase de conducción']] : []),
         ['rutFile', 'su RUT'], ['certificate', 'el certificado de afiliación a salud'],
         ['pensionFile', 'el certificado de afiliación a pensión'], ['arlFile', 'el certificado de afiliación a la ARL'],
         ['rethusFile', 'el certificado del RETHUS'],
@@ -209,6 +209,8 @@
               if (!f.licenseVehicle.value) return { field: 'licenseVehicle', msg: 'Indique si su pase es para carro, moto o ambos.' };
               const missing = vehiclesWithoutCat();
               if (missing.length) return { field: 'licenseCat', msg: `Seleccione la categoría de su pase para ${missing.join(' y ')}.` };
+              const msg = fileProblem(f.licenseFile.files[0], 'su pase de conducción', LICENSE_KB);
+              if (msg) return { field: 'licenseFile', msg };
             }
             return null;
           },
@@ -228,6 +230,7 @@
             ...(licensed() ? { licenseVehicle: f.licenseVehicle.value, licenseCategories: checkedCats() } : {}),
           };
           for (const t of titles.chosen()) data.titlesFiles.push(await pdfPayload(t.file));
+          if (licensed() && f.licenseFile.files[0]) data.licenseFile = await pdfPayload(f.licenseFile.files[0]);
           for (const [name] of docs()) if (f[name].files[0]) data[name] = await pdfPayload(f[name].files[0]);
           return data;
         },

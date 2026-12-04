@@ -459,7 +459,7 @@ VEHICLES = {"carro": ("carro",), "moto": ("moto",), "ambos": ("carro", "moto")}
 # PDF que adjuntan el cuidador y el adulto mayor: clase → (campo de la petición, columna en users, tamaño máximo en KB, descripción)
 ATTACHMENT_KINDS = {
     "documento": ("documentFile", "adjunto_documento", 300, "su documento de identidad"),
-    "pase": ("licenseFile", "adjunto_pase", 300, "su pase de conducción"),
+    "pase": ("licenseFile", "adjunto_pase", 400, "su pase de conducción"),
     "salud": ("certificate", "certificado", 300, "el certificado de afiliación a salud"),
     "pension": ("pensionFile", "adjunto_pension", 300, "el certificado de afiliación a pensión"),
     "arl": ("arlFile", "adjunto_arl", 300, "el certificado de afiliación a la ARL"),
@@ -1422,7 +1422,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         path = self.clean_path()
         # El registro del cuidador trae sus PDF (hasta 7 documentos + 5 títulos × 300 KB, en base64).
-        data = self.read_json(5_500_000 if path == "/api/register" else 600_000 if path == "/api/me/documents" else 20_000)
+        # Un documento en «Mis documentos»: hasta 400 KB (el pase) en base64.
+        data = self.read_json(5_500_000 if path == "/api/register" else 700_000 if path == "/api/me/documents" else 20_000)
         if data is None:
             return self.fail(HTTPStatus.BAD_REQUEST, "Petición no válida o demasiado grande.")
 

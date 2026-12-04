@@ -283,8 +283,8 @@ test('cuidador/a: documento, títulos, sin pase, documentos opcionales y «Mis d
   await page.locator('[name="license"][value="no"]').check();
   await expect(page.locator('#license-fields')).toBeHidden();
   await next(page);
-  // Documentos: sin pase no se pide; se sube solo el RUT y el resto, después.
-  await expect(page.locator('#doc-license')).toBeHidden();
+  // Sin pase no se pide su PDF; en «Documentos» se sube solo el RUT y el resto, después.
+  await expect(page.locator('[name="licenseFile"]')).toBeHidden();
   await field(page, 'rutFile').setInputFiles(pdfFile('rut.pdf'));
   await next(page);
   await access(page, uniq('cui'));
@@ -295,7 +295,11 @@ test('cuidador/a: documento, títulos, sin pase, documentos opcionales y «Mis d
   await expect(page.locator('#title-list')).toContainText('titulo.pdf');
 });
 
-test('cuidador/a con pase: vehículo y categorías, y el pase entre los documentos', async ({ page }) => {
+/** PDF de prueba de ese tamaño en KB. */
+const sizedPdf = (name: string, kb: number) => ({ name, mimeType: 'application/pdf',
+  buffer: Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(kb * 1024 - 9)]) });
+
+test('cuidador/a con pase: vehículo, categorías y el PDF del pase (máx. 400 KB) en el mismo bloque', async ({ page }) => {
   await page.goto('/registro-cuidador.html');
   await personal(page, 'Juan Cuidador');
   await next(page);
@@ -309,9 +313,15 @@ test('cuidador/a con pase: vehículo y categorías, y el pase entre los document
   await next(page);
   await expect(error(page)).toContainText('categoría');
   await page.locator('[name="licenseCat"][value="A2"]').check();
+  // El PDF del pase se sube junto a sus datos: hasta 400 KB.
+  await expect(page.locator('#license-fields [name="licenseFile"]')).toBeVisible();
+  await field(page, 'licenseFile').setInputFiles(sizedPdf('pase-grande.pdf', 401));
   await next(page);
-  await expect(page.locator('#doc-license')).toBeVisible();
-  for (const [name, file] of [['documentFile', 'cedula'], ['licenseFile', 'pase'], ['rutFile', 'rut'], ['certificate', 'salud'],
+  await expect(error(page)).toHaveText('El PDF con su pase de conducción pesa 401 KB; el máximo es 400 KB.');
+  await field(page, 'licenseFile').setInputFiles(sizedPdf('pase.pdf', 350));
+  await next(page);
+  await expect(page.locator('[name="licenseFile"]')).toHaveCount(1); // ya no se pide en «Documentos»
+  for (const [name, file] of [['documentFile', 'cedula'], ['rutFile', 'rut'], ['certificate', 'salud'],
     ['pensionFile', 'pension'], ['arlFile', 'arl'], ['rethusFile', 'rethus']]) {
     await field(page, name).setInputFiles(pdfFile(`${file}.pdf`));
   }
@@ -322,6 +332,7 @@ test('cuidador/a con pase: vehículo y categorías, y el pase entre los document
   await expect(page).toHaveURL(/documentos\.html/);
   await expect(page.locator('#status-banner')).toContainText('Documentación completa');
   await expect(page.locator('#doc-list .doc-item.done')).toHaveCount(7);
+  await expect(page.locator('#doc-list .doc-item', { hasText: 'Pase de conducción' })).toContainText('Subido: pase.pdf');
 });
 
 test('el enlace antiguo de registro de colaborador lleva al de cuidador', async ({ page }) => {

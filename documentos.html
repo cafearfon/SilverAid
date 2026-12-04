@@ -45,7 +45,7 @@
 
     <article class="card">
       <h2>Documentos obligatorios</h2>
-      <p class="muted small-text">Cada documento en PDF de máximo 300 KB. Puede reemplazar uno ya subido eligiendo otro archivo.</p>
+      <p class="muted small-text">Cada documento en PDF de máximo 300 KB (el pase de conducción, 400 KB). Puede reemplazar uno ya subido eligiendo otro archivo.</p>
       <ul class="doc-list" id="doc-list"></ul>
     </article>
 
@@ -143,7 +143,7 @@
         const file = input.files[0];
         input.value = '';
         if (!file) return;
-        const problem = SAReg.fileProblem(file, what);
+        const problem = SAReg.fileProblem(file, what, kind === 'pase' ? 400 : undefined);
         if (problem) return showError(problem);
         showError('');
         try {
