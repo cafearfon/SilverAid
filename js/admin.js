@@ -604,10 +604,38 @@
       : '<tr><td colspan="8" class="empty">No hay cuidadores registrados.</td></tr>';
   }
 
+  /** «🔑 Mi contraseña»: el administrador cambia la suya (PUT /api/admin/users/<él mismo>). */
+  function setupMyPassword() {
+    const dlg = $('pw-dialog');
+    const f = $('pw-form');
+    const err = f.querySelector('.form-error');
+    const show = (msg) => { err.textContent = msg; err.hidden = !msg; };
+    $('btn-my-password').addEventListener('click', () => { f.reset(); show(''); dlg.showModal(); f.password.focus(); });
+    $('pw-cancel').addEventListener('click', () => dlg.close());
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pw = f.password.value;
+      if (pw.length < 8) return show('La contraseña debe tener al menos 8 caracteres.');
+      if (pw.includes(';')) return show('La contraseña no puede contener «;».');
+      if (pw !== f.confirm.value) return show('Las dos contraseñas no coinciden.');
+      show('');
+      try {
+        await api('/api/admin/users/' + encodeURIComponent(session.username), {
+          method: 'PUT', body: { name: session.name, newPassword: pw },
+        });
+        dlg.close();
+        toast('Contraseña cambiada. Úsela la próxima vez que entre.', 'ok');
+      } catch (ex) {
+        show(ex.message);
+      }
+    });
+  }
+
   // ---------------------------------------------------------------- arranque
   document.addEventListener('DOMContentLoaded', () => {
     $('user-chip').textContent = `👤 ${session.name}` + (session.name === ROLE.admin ? '' : ` · ${ROLE.admin}`);
     $('btn-logout').addEventListener('click', () => SAAuth.logout());
+    setupMyPassword();
     SAAuth.api('/api/me').then(({ user }) => { if (user.role !== 'admin') location.replace('app.html'); }).catch(handleError);
 
     $('tabs').addEventListener('click', (e) => {

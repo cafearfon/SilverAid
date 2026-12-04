@@ -793,3 +793,11 @@ body.elder-app main { padding-bottom: 1.5rem; } /* gana a «body:has(.app-nav) m
   .elder-app .sos-float { position: fixed; right: 1.5rem; bottom: 1.5rem; font-size: 1rem; }
   .elder-app .toasts { position: fixed; left: auto; right: 1.5rem; bottom: 6rem; width: min(420px, 90vw); }
 }
+
+/* Administración: «🔑 Mi contraseña» */
+.pw-dialog { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text);
+  padding: 24px; width: min(420px, calc(100vw - 32px)); box-shadow: var(--shadow); }
+.pw-dialog::backdrop { background: rgba(59, 31, 11, .45); }
+.pw-dialog h2 { margin: 0 0 16px; font-size: 1.25rem; }
+.pw-dialog label { display: block; margin-bottom: 12px; }
+.pw-dialog input { width: 100%; }

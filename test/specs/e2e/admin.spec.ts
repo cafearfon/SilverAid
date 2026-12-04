@@ -404,3 +404,34 @@ test.describe('🚨 Llamadas SOS', () => {
     await expect(toast(page, `🚨 Nueva llamada SOS de ${client.name}: ${reason}`)).toBeVisible({ timeout: 15_000 });
   });
 });
+
+test('🔑 Mi contraseña: valida y envía la nueva contraseña del propio administrador', async ({ page, signIn }) => {
+  // Las demás pruebas usan admin/admin en paralelo: la petición se intercepta en lugar de cambiar la clave.
+  let sent: any = null;
+  await page.route('**/api/admin/users/admin', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    sent = route.request().postDataJSON();
+    await route.fulfill({ json: { user: { username: 'admin' } } });
+  });
+  await openAdmin(page, signIn);
+  await page.getByRole('button', { name: '🔑 Mi contraseña' }).click();
+  const dlg = page.locator('#pw-dialog');
+  await expect(dlg).toBeVisible();
+  const err = dlg.locator('.form-error');
+  await dlg.getByLabel('Nueva contraseña').fill('corta');
+  await dlg.getByRole('button', { name: 'Guardar' }).click();
+  await expect(err).toHaveText('La contraseña debe tener al menos 8 caracteres.');
+  await dlg.getByLabel('Nueva contraseña').fill('Clave-Segura-2026');
+  await dlg.getByLabel('Repítala').fill('Otra-Clave-2026');
+  await dlg.getByRole('button', { name: 'Guardar' }).click();
+  await expect(err).toHaveText('Las dos contraseñas no coinciden.');
+  await dlg.getByLabel('Repítala').fill('Clave-Segura-2026');
+  await dlg.getByRole('button', { name: 'Guardar' }).click();
+  await expect(dlg).toBeHidden();
+  await expect(toast(page, 'Contraseña cambiada')).toBeVisible();
+  expect(sent).toEqual(expect.objectContaining({ newPassword: 'Clave-Segura-2026' }));
+
+  await page.getByRole('button', { name: '🔑 Mi contraseña' }).click();
+  await dlg.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(dlg).toBeHidden();
+});

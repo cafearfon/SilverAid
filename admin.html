@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="css/styles.css?v=18">
+  <link rel="stylesheet" href="css/styles.css?v=19">
   <script src="js/auth.js?v=10"></script>
   <script src="js/db.js?v=10"></script>
   <script src="js/pwa.js?v=13"></script>
@@ -36,6 +36,7 @@
     <div class="a11y">
       <a class="chip" href="app.html">Ver aplicación ↗</a>
       <span class="chip user-chip" id="user-chip"></span>
+      <button id="btn-my-password" class="chip">🔑 Mi contraseña</button>
       <button id="btn-logout" class="chip">Salir ⎋</button>
     </div>
   </header>
@@ -471,8 +472,21 @@
     </section>
   </main>
 
+  <dialog id="pw-dialog" class="pw-dialog" aria-labelledby="pw-title">
+    <form id="pw-form" method="dialog" novalidate>
+      <h2 id="pw-title">🔑 Cambiar mi contraseña</h2>
+      <label>Nueva contraseña <input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label>Repítala <input name="confirm" type="password" autocomplete="new-password" minlength="8" required></label>
+      <p class="form-error" role="alert" hidden></p>
+      <div class="row-actions">
+        <button class="btn" type="submit">Guardar</button>
+        <button class="btn ghost" type="button" id="pw-cancel">Cancelar</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toasts" class="toasts" aria-live="polite"></div>
   <script src="js/availability.js?v=10"></script>
-  <script src="js/admin.js?v=19"></script>
+  <script src="js/admin.js?v=20"></script>
 </body>
 </html>
