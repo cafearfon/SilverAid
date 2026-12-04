@@ -3,7 +3,7 @@ import { test, expect } from '../../support/fixtures';
 import { adminLogin, createActiveElder, registerClient } from '../../support/api';
 
 test('la portada y el registro se ven sin desbordar la pantalla', async ({ page }) => {
-  for (const path of ['/', '/login.html', '/registro-familiar.html', '/registro-cuidador.html', '/registro-colaborador.html']) {
+  for (const path of ['/', '/login.html', '/registro-familiar.html', '/registro-cuidador.html']) {
     await page.goto(path);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `${path} se sale de la pantalla`).toBeLessThanOrEqual(1);

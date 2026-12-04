@@ -1,24 +1,24 @@
-// «Mis documentos» (documentos.html) del cuidador y del colaborador en verificación.
+// «Mis documentos» (documentos.html) del cuidador en verificación.
 import { test, expect, toast } from '../../support/fixtures';
-import { adminLogin, call, pdfFile, registerCaregiver, registerClient, registerCollaborator } from '../../support/api';
+import { adminLogin, call, pdfFile, registerCaregiver, registerClient } from '../../support/api';
 
 test('el cuidador sube los documentos que faltan hasta completar su documentación', async ({ page, request, signIn }) => {
   const cg = await registerCaregiver(request);
   await signIn(cg.username, cg.password);
   await page.goto('/documentos.html');
   await expect(page.locator('#user-chip')).toHaveText(`👤 ${cg.name} · Cuidador/a`);
-  await expect(page.locator('#status-banner')).toContainText('Le faltan 5 documentos');
-  await expect(page.locator('#doc-list .doc-item.missing')).toHaveCount(5);
+  await expect(page.locator('#status-banner')).toContainText('Le faltan 6 documentos');
+  await expect(page.locator('#doc-list .doc-item.missing')).toHaveCount(6);
   await expect(page.locator('#titles-card')).toBeVisible();
 
-  const kinds = ['RUT ante la DIAN', 'Certificado de afiliación a salud', 'Certificado de afiliación a pensión',
+  const kinds = ['Documento de identidad (las dos caras en un PDF)', 'RUT ante la DIAN', 'Certificado de afiliación a salud', 'Certificado de afiliación a pensión',
     'Certificado de afiliación a la ARL', 'Certificado de inscripción en el RETHUS'];
   for (const [i, label] of kinds.entries()) {
     await page.getByLabel(`Subir ${label}`).setInputFiles(pdfFile(`doc${i}.pdf`));
     await expect(page.locator('#doc-list .doc-item.done')).toHaveCount(i + 1);
   }
   await expect(page.locator('#status-banner')).toContainText('Documentación completa');
-  await expect(page.locator('#doc-list .doc-item', { hasText: 'RUT' })).toContainText('Subido: doc0.pdf');
+  await expect(page.locator('#doc-list .doc-item', { hasText: 'RUT' })).toContainText('Subido: doc1.pdf');
 
   // Reemplazar
   await page.getByLabel('Reemplazar RUT ante la DIAN').setInputFiles(pdfFile('rut-2026.pdf'));
@@ -48,13 +48,18 @@ test('rechaza archivos que no son PDF', async ({ page, request, signIn }) => {
   await expect(page.locator('#docs-error')).toContainText('debe ser un PDF');
 });
 
-test('el colaborador ve solo los documentos que le corresponden', async ({ page, request, signIn }) => {
-  const col = await registerCollaborator(request, { license: true });
-  await signIn(col.username, col.password);
+test('el pase de conducción solo se pide a quien dijo que tiene pase', async ({ page, request, signIn }) => {
+  const withLicense = await registerCaregiver(request, { license: true });
+  await signIn(withLicense.username, withLicense.password);
   await page.goto('/documentos.html');
-  await expect(page.locator('#doc-list .doc-item')).toHaveCount(5);
+  await expect(page.locator('#doc-list .doc-item')).toHaveCount(7);
   await expect(page.locator('#doc-list')).toContainText('Pase de conducción');
-  await expect(page.locator('#titles-card')).toBeHidden();
+
+  const noLicense = await registerCaregiver(request);
+  await signIn(noLicense.username, noLicense.password);
+  await page.goto('/documentos.html');
+  await expect(page.locator('#doc-list .doc-item')).toHaveCount(6);
+  await expect(page.locator('#doc-list')).not.toContainText('Pase de conducción');
 });
 
 test('cuando el administrador lo activa, ve el acceso a la aplicación', async ({ page, request, signIn }) => {

@@ -36,7 +36,7 @@ test('sin conexión la aplicación sigue abriendo con los datos del dispositivo'
 test('al instalarse guarda todas las páginas: una no visitada abre sin conexión', async ({ page, context }) => {
   await controlled(page, '/login.html');
   await context.setOffline(true);
-  await page.goto('/registro-colaborador.html');
+  await page.goto('/registro-cuidador.html');
   await expect(page.locator('#reg-form')).toBeVisible();
   await context.setOffline(false);
 });

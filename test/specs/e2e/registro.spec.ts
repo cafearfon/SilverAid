@@ -1,4 +1,4 @@
-// Registro por pasos de cada tipo de cuenta (registro-familiar, registro-cuidador y registro-colaborador).
+// Registro por pasos de cada tipo de cuenta (registro-familiar y registro-cuidador).
 import { Page } from '@playwright/test';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -259,11 +259,16 @@ test('familiar responsable: se une a un adulto mayor con su documento', async ({
   await expect(page.locator('#join-requests')).toContainText(`Solicitud enviada: ${client.elder.name}`);
 });
 
-test('cuidador/a: formación con títulos, documentos opcionales y «Mis documentos»', async ({ page }) => {
+test('cuidador/a: documento, títulos, sin pase, documentos opcionales y «Mis documentos»', async ({ page }) => {
   await page.goto('/registro-cuidador.html');
   await expect(page.locator('#steps li')).toHaveCount(4);
-  await personal(page, 'Marta Cuidadora', false);
+  // Paso 1: ahora pide el documento de identidad.
+  await field(page, 'name').fill('Marta Cuidadora');
   await next(page);
+  await expect(error(page)).toHaveText('Seleccione su tipo de documento.');
+  await personal(page, 'Marta Cuidadora');
+  await next(page);
+  // Paso 2 «Perfil»: escolaridad, títulos y pase de conducción.
   await next(page);
   await expect(error(page)).toContainText('escolaridad');
   await field(page, 'education').selectOption('tecnico');
@@ -274,40 +279,54 @@ test('cuidador/a: formación con títulos, documentos opcionales y «Mis documen
   await page.getByRole('button', { name: 'Quitar título 2' }).click();
   await expect(page.locator('#titles-list .title-row')).toHaveCount(1);
   await next(page);
-  // Documentos: se sube solo el RUT; el resto, después.
+  await expect(error(page)).toHaveText('Indique si tiene pase de conducción.');
+  await page.locator('[name="license"][value="no"]').check();
+  await expect(page.locator('#license-fields')).toBeHidden();
+  await next(page);
+  // Documentos: sin pase no se pide; se sube solo el RUT y el resto, después.
+  await expect(page.locator('#doc-license')).toBeHidden();
   await field(page, 'rutFile').setInputFiles(pdfFile('rut.pdf'));
   await next(page);
   await access(page, uniq('cui'));
   await next(page);
 
   await expect(page).toHaveURL(/documentos\.html/);
-  await expect(page.locator('#status-banner')).toContainText('Le faltan 4 documentos');
+  await expect(page.locator('#status-banner')).toContainText('Le faltan 5 documentos');
   await expect(page.locator('#title-list')).toContainText('titulo.pdf');
 });
 
-test('colaborador/a: pase, categorías y seguridad social cambian los documentos pedidos', async ({ page }) => {
-  await page.goto('/registro-colaborador.html');
-  await personal(page, 'Juan Colaborador');
+test('cuidador/a con pase: vehículo y categorías, y el pase entre los documentos', async ({ page }) => {
+  await page.goto('/registro-cuidador.html');
+  await personal(page, 'Juan Cuidador');
   await next(page);
   await field(page, 'education').selectOption('bachillerato');
   await page.locator('[name="license"][value="si"]').check();
   await expect(page.locator('#license-fields')).toBeVisible();
+  await next(page);
+  await expect(error(page)).toContainText('carro, moto o ambos');
   await page.locator('[name="licenseVehicle"][value="moto"]').check();
   await expect(page.locator('#license-cats label[data-for="carro"]').first()).toBeHidden();
-  await page.locator('[name="socialSecurity"][value="no"]').check();
   await next(page);
   await expect(error(page)).toContainText('categoría');
   await page.locator('[name="licenseCat"][value="A2"]').check();
   await next(page);
   await expect(page.locator('#doc-license')).toBeVisible();
-  await expect(page.locator('#doc-social')).toBeHidden();
-  await field(page, 'documentFile').setInputFiles(pdfFile('cedula.pdf'));
-  await field(page, 'licenseFile').setInputFiles(pdfFile('pase.pdf'));
+  for (const [name, file] of [['documentFile', 'cedula'], ['licenseFile', 'pase'], ['rutFile', 'rut'], ['certificate', 'salud'],
+    ['pensionFile', 'pension'], ['arlFile', 'arl'], ['rethusFile', 'rethus']]) {
+    await field(page, name).setInputFiles(pdfFile(`${file}.pdf`));
+  }
   await next(page);
-  await access(page, uniq('col'));
+  await access(page, uniq('cui'));
   await next(page);
 
   await expect(page).toHaveURL(/documentos\.html/);
   await expect(page.locator('#status-banner')).toContainText('Documentación completa');
-  await expect(page.locator('#doc-list .doc-item.done')).toHaveCount(2);
+  await expect(page.locator('#doc-list .doc-item.done')).toHaveCount(7);
+});
+
+test('el enlace antiguo de registro de colaborador lleva al de cuidador', async ({ page }) => {
+  await page.goto('/registro-colaborador.html');
+  await expect(page).toHaveURL(/registro-cuidador\.html$/);
+  await page.goto('/login.html#registro-colaborador');
+  await expect(page).toHaveURL(/registro-cuidador\.html$/);
 });

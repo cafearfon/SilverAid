@@ -13,12 +13,12 @@ test('la portada enlaza con iniciar sesión y crear cuenta', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'Crear cuenta' })).toBeVisible();
 });
 
-test('«Crear cuenta» ofrece los cinco tipos y vuelve a iniciar sesión', async ({ page }) => {
+test('«Crear cuenta» ofrece los cuatro tipos y vuelve a iniciar sesión', async ({ page }) => {
   await page.goto('/login.html');
   await page.getByRole('button', { name: 'Crear una cuenta' }).click();
   const roles = page.locator('#panel-register .role-link');
-  await expect(roles).toHaveCount(5);
-  await expect(roles.locator('strong')).toHaveText(['Adulto mayor', 'Cliente', 'Familiar responsable', 'Cuidador/a', 'Colaborador/a']);
+  await expect(roles).toHaveCount(4);
+  await expect(roles.locator('strong')).toHaveText(['Adulto mayor', 'Cliente', 'Familiar responsable', 'Cuidador/a']);
   await page.locator('#panel-register').getByRole('button', { name: 'Iniciar sesión' }).click();
   await expect(page.locator('#panel-login')).toBeVisible();
 });

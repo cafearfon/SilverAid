@@ -5,14 +5,14 @@ Sirve la aplicación y una pequeña API. Los datos se guardan en estas tablas:
 
     users        usuario;contraseña;nombre;rol;estado;registrado_por;fecha_registro;
                  direccion;telefono;celular;email;tipo_sangre;cliente  (ficha del adulto mayor);
-                 tipo_documento;documento  (cliente, familiar responsable y adulto mayor)
+                 tipo_documento;documento  (cliente, familiar responsable, cuidador y adulto mayor)
     caregivers   ficha personal de cada cuidador; disponibilidad como «lun=8,9,10|mar=14,15»
                  (día = horas de inicio de cada franja de 1 h, de 06:00 a 22:00)
                  escolaridad;pase_conduccion;pase_vehiculo;pase_categorias;seguridad_social;certificado;
                  adjunto_documento;adjunto_pase;adjunto_pension;adjunto_arl;adjunto_rut;adjunto_titulos;adjunto_rethus
-                 (ficha del colaborador y del cuidador; los adjuntos, nombre del archivo)
+                 (ficha del cuidador; los adjuntos, nombre del archivo)
     states       datos de la aplicación de cada usuario (JSON en base64), sincronizados desde IndexedDB
-    attachments  PDF que adjuntan colaboradores, cuidadores y el adulto mayor (comprobante de pago) al registrarse (documento, pase, RUT, títulos,
+    attachments  PDF que adjuntan los cuidadores y el adulto mayor (comprobante de pago) al registrarse (documento, pase, RUT, títulos,
                  RETHUS y certificados de salud, pensión y ARL) en base64
     family       familiares responsables de cada adulto mayor: «adulto» ↔ «familiar» (cuenta de rol familiar),
                  parentesco y estado (activo o pendiente de aprobación). El cliente (users.cliente) va aparte
@@ -41,9 +41,9 @@ Correo (invitación al familiar responsable): SMTP_HOST, SMTP_PORT (587; 465 = S
                  envían: se guardan en DATA_DIR/outbox/ como .eml.
 
 Roles:   usuario (adulto mayor), cliente (contrata y registra al adulto mayor), familiar (familiar responsable),
-         cuidador, colaborador
-         (acompañamiento a trámites y citas, medicamentos, conductor…), admin.
-Estados: activo, pendiente (esperando alta del administrador), inactivo y verificacion (cuidador o colaborador
+         cuidador (cuidados y acompañamiento: trámites y citas, medicamentos, conductor…), admin.
+         El antiguo rol «colaborador» se unió al de cuidador: esas cuentas se leen como cuidador.
+Estados: activo, pendiente (esperando alta del administrador), inactivo y verificacion (cuidador
          recién registrado: puede entrar solo para subir sus documentos hasta que el administrador lo active).
 
 Uso:  python server.py [puerto]
@@ -111,18 +111,21 @@ if STORAGE not in ("txt", "mysql", "mongo"):
 
 # Solo se sirven estos archivos y carpetas (nunca data/, server.py ni .git/).
 PUBLIC_FILES = {"/", "/index.html", "/app.html", "/login.html", "/admin.html", "/usuario.html", "/favicon.ico",
-                "/registro-familiar.html", "/registro-cuidador.html", "/registro-colaborador.html", "/documentos.html",
+                "/registro-familiar.html", "/registro-cuidador.html", "/documentos.html",
                 # Aplicación instalable (PWA): manifiesto, service worker (debe estar en la raíz) y página sin conexión
                 "/manifest.webmanifest", "/sw.js", "/offline.html"}
 PUBLIC_DIRS = ("/css/", "/js/", "/assets/")
 
-ROLES = ("usuario", "cliente", "familiar", "cuidador", "colaborador", "admin")
+ROLES = ("usuario", "cliente", "familiar", "cuidador", "admin")
 # Registro público: clientes (registran a su adulto mayor, o a sí mismos como adulto mayor), familiares responsables
-# (se unen a un adulto mayor ya registrado), cuidadores y colaboradores. Nunca se crean admins desde aquí.
-SELF_SIGNUP_ROLES = ("cliente", "familiar", "cuidador", "colaborador")
+# (se unen a un adulto mayor ya registrado) y cuidadores. Nunca se crean admins desde aquí.
+SELF_SIGNUP_ROLES = ("cliente", "familiar", "cuidador")
 # Rol que entrega su documento de identidad al registrarse.
-DOCUMENT_ROLES = ("cliente", "familiar", "colaborador")
-LEGACY_ROLES = {"user": "usuario"}
+DOCUMENT_ROLES = ("cliente", "familiar", "cuidador")
+# Roles de versiones anteriores: «user» era el adulto mayor y «colaborador» se unió al de cuidador.
+LEGACY_ROLES = {"user": "usuario", "colaborador": "cuidador"}
+# Páginas que ya no existen: se redirigen (enlaces guardados o compartidos).
+MOVED_PAGES = {"/registro-colaborador.html": "/registro-cuidador.html"}
 STATUSES = ("activo", "pendiente", "inactivo", "verificacion")
 SKILLS = ("compania", "compras", "tecnologia", "tramites")
 DAYS = ("lun", "mar", "mie", "jue", "vie", "sab", "dom")
@@ -420,16 +423,17 @@ USERS = Table(
     ["usuario", "contraseña", "nombre", "rol", "estado", "registrado_por", "fecha_registro",
      # Ficha del adulto mayor (rol usuario); vacía para el resto de roles
      "direccion", "telefono", "celular", "email", "tipo_sangre", "cliente",
-     # Documento de identidad (cliente, familiar responsable, colaborador y adulto mayor)
+     # Documento de identidad (cliente, familiar responsable, cuidador y adulto mayor)
      "tipo_documento", "documento",
      # Último envío del catálogo de servicios al cliente: «fecha · canal»
      "catalogo_enviado",
-     # Ficha del colaborador: escolaridad, pase de conducción (si/no, carro/moto/ambos, categorías
+     # Ficha del cuidador: escolaridad, pase de conducción (si/no, carro/moto/ambos, categorías
      # «B1,A2») y afiliación a seguridad social como independiente (si/no). Los tres PDF adjuntos se
-     # guardan en ATTACHMENTS; aquí solo el nombre del archivo.
+     # guardan en ATTACHMENTS; aquí solo el nombre del archivo. «seguridad_social» siempre es «si» en los
+     # registros nuevos (salud, pensión y ARL son obligatorios); los de antiguos colaboradores pueden tener «no».
      "escolaridad", "pase_conduccion", "pase_vehiculo", "pase_categorias", "seguridad_social", "certificado",
      "adjunto_documento", "adjunto_pase", "adjunto_pension", "adjunto_arl",
-     # Ficha del cuidador (registro público): escolaridad, certificado y los PDF de RUT, títulos y RETHUS
+     # Más PDF del cuidador: RUT, títulos y RETHUS
      "adjunto_rut", "adjunto_titulos", "adjunto_rethus",
      # Comprobante de pago (PDF) del adulto mayor que se registra a sí mismo; se guarda en su cuenta de cliente
      "adjunto_pago",
@@ -452,7 +456,7 @@ EDUCATION = ("ninguno", "primaria", "bachillerato", "tecnico", "tecnologo", "uni
 # Categorías de licencia de conducción (Colombia) según el vehículo.
 LICENSE_CATEGORIES = {"moto": ("A1", "A2"), "carro": ("B1", "B2", "B3", "C1", "C2", "C3")}
 VEHICLES = {"carro": ("carro",), "moto": ("moto",), "ambos": ("carro", "moto")}
-# PDF que adjuntan colaborador y cuidador: clase → (campo de la petición, columna en users, tamaño máximo en KB, descripción)
+# PDF que adjuntan el cuidador y el adulto mayor: clase → (campo de la petición, columna en users, tamaño máximo en KB, descripción)
 ATTACHMENT_KINDS = {
     "documento": ("documentFile", "adjunto_documento", 300, "su documento de identidad"),
     "pase": ("licenseFile", "adjunto_pase", 300, "su pase de conducción"),
@@ -470,7 +474,7 @@ KIND_LABELS = {"documento": "Documento de identidad", "pase": "Pase de conducci�
                "rethus": "Certificado del RETHUS", "pago": "Comprobante de pago"}
 MAX_TITLES = 5  # títulos que puede adjuntar un cuidador (clases «titulos-1» … «titulos-5»)
 # Roles que adjuntan PDF al registrarse.
-ATTACHMENT_ROLES = ("colaborador", "cuidador")
+ATTACHMENT_ROLES = ("cuidador",)
 
 ATTACHMENTS = Table("attachments.txt", ["id", "usuario", "clase", "nombre_archivo", "fecha", "contenido"])
 
@@ -760,12 +764,11 @@ def public_user(u):
 
 
 def required_kinds(u):
-    """Documentos obligatorios según el rol y las respuestas de la ficha (los títulos son opcionales)."""
-    if u.get("rol") == "cuidador" and u.get("escolaridad"):  # registrado desde «Crear cuenta»
-        return ["rut", "salud", "pension", "arl", "rethus"]
-    if u.get("rol") == "colaborador":
+    """Documentos obligatorios del cuidador registrado desde «Crear cuenta» (los títulos son opcionales; el pase,
+    solo si dice que tiene). El que crea el administrador desde la ficha de cuidadores no tiene escolaridad."""
+    if u.get("rol") == "cuidador" and u.get("escolaridad"):
         return (["documento"] + (["pase"] if u.get("pase_conduccion") == "si" else [])
-                + (["salud", "pension", "arl"] if u.get("seguridad_social") == "si" else []))
+                + ["rut", "salud", "pension", "arl", "rethus"])
     return []
 
 
@@ -834,15 +837,17 @@ def elder_profile(data, users):
             "tipo_sangre": blood, "cliente": client["usuario"]}, None
 
 
-def collaborator_profile(data):
-    """Valida la ficha del colaborador y sus PDF. Devuelve (campos, {clase: adjunto}, error)."""
+def caregiver_profile(data):
+    """Ficha del cuidador que se registra: escolaridad, pase de conducción (si/no, vehículo y categorías), títulos
+    (opcionales, uno o varios) y los PDF de documento de identidad, pase, RUT, salud, pensión y ARL como independiente
+    y RETHUS. Devuelve (campos, {clase: adjunto}, error)."""
     education = str(data.get("education") or "")
     if education not in EDUCATION:
-        return None, None, "Seleccione su grado de escolaridad."
+        return None, None, "Seleccione su nivel de escolaridad."
     fields = {"escolaridad": education, "pase_conduccion": "", "pase_vehiculo": "", "pase_categorias": "",
-              "seguridad_social": ""}
+              "seguridad_social": "si"}
     fields.update({column: "" for _, column, _, _ in ATTACHMENT_KINDS.values()})
-    kinds = ["documento"]  # adjuntos obligatorios según las respuestas
+    kinds = ["documento"]
     license_ = data.get("license")
     if license_ not in ("si", "no"):
         return None, None, "Indique si tiene pase de conducción."
@@ -859,23 +864,6 @@ def collaborator_profile(data):
                 return None, None, f"Seleccione la categoría de su pase para {v}."
         fields.update(pase_vehiculo=vehicle, pase_categorias=",".join(chosen))
         kinds.append("pase")
-    social = data.get("socialSecurity")
-    if social not in ("si", "no"):
-        return None, None, "Indique si está afiliado a seguridad social como independiente."
-    fields["seguridad_social"] = social
-    if social == "si":  # afiliado como independiente: salud, pensión y ARL
-        kinds += ["salud", "pension", "arl"]
-    return attach_files(data, fields, kinds)
-
-
-def caregiver_profile(data):
-    """Ficha del cuidador que se registra: escolaridad, títulos (opcionales, uno o varios), RUT, certificados de
-    salud, pensión y ARL como independiente y certificado del RETHUS. Devuelve (campos, {clase: adjunto}, error)."""
-    education = str(data.get("education") or "")
-    if education not in EDUCATION:
-        return None, None, "Seleccione su nivel de escolaridad."
-    fields = {"escolaridad": education, "seguridad_social": "si"}
-    fields.update({column: "" for _, column, _, _ in ATTACHMENT_KINDS.values()})
     titles = data.get("titlesFiles") or []
     if not isinstance(titles, list):
         return None, None, "Los títulos adjuntos no son válidos."
@@ -887,7 +875,7 @@ def caregiver_profile(data):
         if error:
             return None, None, f"Título {i}: {error}"
         title_files[f"titulos-{i}"] = {**title, "clase": f"titulos-{i}"}
-    fields, files, error = attach_files(data, fields, ["rut", "salud", "pension", "arl", "rethus"])
+    fields, files, error = attach_files(data, fields, kinds + ["rut", "salud", "pension", "arl", "rethus"])
     if error:
         return None, None, error
     fields["adjunto_titulos"] = "|".join(t["nombre_archivo"] for t in title_files.values())
@@ -978,7 +966,7 @@ def new_account(users, data, role, status, registered_by=""):
 
 def sign_up(data, role, registered_by=""):
     """Alta de un cliente (con su adulto mayor, pendiente de alta), de un familiar responsable (que pide unirse a un
-    adulto mayor ya registrado), de un cuidador o de un colaborador. La usan el registro público y el administrador
+    adulto mayor ya registrado) o de un cuidador. La usan el registro público y el administrador
     (registered_by). Devuelve (cuenta, error, adulto mayor al que se unió el familiar o None, invitación o None).
     La invitación es la del familiar responsable que indicó el adulto mayor al registrarse: {"row": fila de
     invitations o del familiar que ya tenía cuenta, "token": enlace del correo (None si ya tenía cuenta)}."""
@@ -993,13 +981,13 @@ def sign_up(data, role, registered_by=""):
         return None, "Escriba un correo electrónico válido.", None, None
     elder = files = joined = invite = invited = None
     if role in DOCUMENT_ROLES:
-        whose = {"cliente": "del cliente", "familiar": "del familiar responsable"}.get(role, "del colaborador")
+        whose = {"cliente": "del cliente", "familiar": "del familiar responsable"}.get(role, "del cuidador")
         doc_type, doc, error = validate_document(data.get("docType"), data.get("document"), whose)
         if error:
             return None, error, None, None
         extra.update({"tipo_documento": doc_type, "documento": doc})
     if role in ATTACHMENT_ROLES:
-        profile, files, error = (collaborator_profile if role == "colaborador" else caregiver_profile)(data)
+        profile, files, error = caregiver_profile(data)
         if error:
             return None, error, None, None
         extra.update(profile)
@@ -1100,7 +1088,7 @@ def sign_up(data, role, registered_by=""):
                         invite.update(estado="usada", familiar=member["usuario"])
         user = None
         if not error:
-            # Cuidador y colaborador quedan en verificación hasta que el administrador revise sus documentos.
+            # El cuidador queda en verificación hasta que el administrador revise sus documentos.
             user, error = new_account(users, data, role, "verificacion" if role in ATTACHMENT_ROLES else "activo",
                                       registered_by)
         if user:
@@ -1310,6 +1298,12 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = self.clean_path()
         if not path.startswith("/api/"):
+            if path in MOVED_PAGES:
+                query = self.path.partition("?")[2]
+                self.send_response(HTTPStatus.MOVED_PERMANENTLY)
+                self.send_header("Location", MOVED_PAGES[path] + ("?" + query if query else ""))
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
             if not self.is_public(path):
                 return self.send_error(HTTPStatus.NOT_FOUND)
             if path == "/sw.js":
@@ -1427,8 +1421,8 @@ class Handler(SimpleHTTPRequestHandler):
     # --- POST
     def do_POST(self):
         path = self.clean_path()
-        # El registro de colaboradores y cuidadores trae sus PDF (cuidador: hasta 5 + 5 × 300 KB, en base64).
-        data = self.read_json(4_500_000 if path == "/api/register" else 600_000 if path == "/api/me/documents" else 20_000)
+        # El registro del cuidador trae sus PDF (hasta 7 documentos + 5 títulos × 300 KB, en base64).
+        data = self.read_json(5_500_000 if path == "/api/register" else 600_000 if path == "/api/me/documents" else 20_000)
         if data is None:
             return self.fail(HTTPStatus.BAD_REQUEST, "Petición no válida o demasiado grande.")
 
@@ -1446,7 +1440,7 @@ class Handler(SimpleHTTPRequestHandler):
             role = data.get("role")
             if role not in SELF_SIGNUP_ROLES:
                 return self.fail(HTTPStatus.BAD_REQUEST,
-                                 "Elija «Adulto mayor», «Cliente», «Familiar responsable», «Cuidador/a» o «Colaborador/a».")
+                                 "Elija «Adulto mayor», «Cliente», «Familiar responsable» o «Cuidador/a».")
             user, error, joined, invite = sign_up(data, role)
             if error:
                 return self.fail(HTTPStatus.BAD_REQUEST, error)
@@ -1719,7 +1713,7 @@ class Handler(SimpleHTTPRequestHandler):
                 drop_sessions(target)
                 FAMILY.write(drop_links(FAMILY.read(), target))
                 INVITES.write([r for r in INVITES.read() if r["adulto"].lower() != target.lower()])
-                ATTACHMENTS.write([], owner=target)  # documentos del colaborador o comprobante de pago del cliente
+                ATTACHMENTS.write([], owner=target)  # documentos del cuidador o comprobante de pago del cliente
                 STATES.write([], owner=target)
                 users.remove(user)
                 USERS.write(users)
@@ -1822,7 +1816,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_json(HTTPStatus.OK, {"family": family})
 
     def upload_document(self, data):
-        """El cuidador o colaborador sube (o reemplaza) uno de sus documentos, o añade un título."""
+        """El cuidador sube (o reemplaza) uno de sus documentos, o añade un título."""
         user = self.auth(verifying=True)
         if not user:
             return

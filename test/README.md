@@ -33,7 +33,7 @@ orden. Las pruebas del navegador fallan también si la página lanza algún erro
 |---------|-----------|
 | `specs/api/static-and-security.spec.ts` | Páginas públicas, tipos de contenido UTF-8, ETag, manifiesto, versión de `sw.js`; que nunca se entreguen `server.py`, `data/`, `.git`, `README.md`… (también con `../`) |
 | `specs/api/auth.spec.ts` | Inicio y cierre de sesión, `/api/me`, contraseñas con hash, cuentas pendientes, inactivas y en verificación |
-| `specs/api/register.spec.ts` | Registro de cliente, adulto mayor (con pago), familiar, cuidador y colaborador, con todas sus validaciones y duplicados |
+| `specs/api/register.spec.ts` | Registro de cliente, adulto mayor (con pago), familiar y cuidador (con documento y pase de conducción), con todas sus validaciones y duplicados |
 | `specs/api/admin.spec.ts` | Usuarios, estados y altas, eliminar, clientes, cambio de cliente, familiares, catálogo, fichas de cuidadores, adjuntos y llamadas SOS |
 | `specs/api/app.spec.ts` | Mis adultos mayores y familiares, contactos de emergencia, red de cuidadores, Mis documentos (títulos incluidos) y sincronización de datos |
 | `specs/e2e/login.spec.ts` | Portada, inicio de sesión, «Crear cuenta», redirección según el rol y páginas protegidas |

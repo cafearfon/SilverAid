@@ -1,4 +1,4 @@
-/* Página de administración: llamadas SOS, altas pendientes, cuidadores, colaboradores, usuarios, clientes y catálogo de servicios. */
+/* Página de administración: llamadas SOS, altas pendientes, cuidadores, usuarios, clientes y catálogo de servicios. */
 (function () {
   const session = SAAuth.get();
   if (!session || session.role !== 'admin') return; // admin.html ya redirige
@@ -9,17 +9,17 @@
   const SKILLS = { compania: 'Compañía', compras: 'Compras', tecnologia: 'Tecnología', tramites: 'Trámites' };
   const STATUS = { activo: 'Activo', pendiente: 'Pendiente de alta', inactivo: 'Inactivo', verificacion: 'En verificación' };
   const DOC_LABELS = { documento: 'Documento de identidad', pase: 'Pase', salud: 'Salud', pension: 'Pensión', arl: 'ARL', rut: 'RUT', rethus: 'RETHUS', pago: 'Comprobante de pago' };
-  /** Documentos obligatorios que le faltan a un cuidador o colaborador (debajo del estado). */
+  /** Documentos obligatorios que le faltan a un cuidador (debajo del estado). */
   const missingText = (u) => (u.missingDocuments?.length
     ? `<span class="sub warn-text">Faltan: ${u.missingDocuments.map((k) => DOC_LABELS[k] || k).join(', ')}</span>` : '');
-  /** «Activar» de cuidadores y colaboradores: solo con todos los documentos obligatorios. */
+  /** «Activar» de cuidadores: solo con todos los documentos obligatorios. */
   const activateBtn = (u) => (u.missingDocuments?.length
     ? `<button class="btn ok small" disabled title="Faltan documentos obligatorios">Activar</button>`
     : `<button class="btn ok small" data-status="activo" data-user="${esc(u.username)}">${u.status === 'verificacion' ? '✔ Verificar y activar' : 'Activar'}</button>`);
   const EDUCATION = { ninguno: 'Ninguno', primaria: 'Primaria', bachillerato: 'Bachillerato', tecnico: 'Técnico',
     tecnologo: 'Tecnólogo', universitario: 'Universitario', posgrado: 'Posgrado' };
   const VEHICLE = { carro: '🚗 Carro', moto: '🏍️ Moto', ambos: '🚗 Carro y 🏍️ moto' };
-  /** Botón para abrir un PDF adjunto de un colaborador o cuidador. */
+  /** Botón para abrir un PDF adjunto de un cuidador. */
   const attachBtn = (c, kind, label) => (c.attachments?.[kind]
     ? `<button class="btn ghost small" data-attach="${kind}" data-user="${esc(c.username)}" title="${esc(c.attachments[kind])}">📄 ${label}</button>`
     : '');
@@ -157,15 +157,19 @@
     renderFamilyTab();
     renderUsers();
     renderClients();
-    renderCollaborators();
     renderCaregiverSignups();
     renderCaregiverPending();
   }
 
-  /** Documentos de un cuidador: RUT, seguridad social, RETHUS y cada título. */
-  const caregiverDocs = (c) => [['rut', 'RUT'], ['salud', 'Salud'], ['pension', 'Pensión'], ['arl', 'ARL'], ['rethus', 'RETHUS'],
+  /** Documentos de un cuidador: documento de identidad, pase, RUT, seguridad social, RETHUS y cada título. */
+  const caregiverDocs = (c) => [['documento', 'Documento'], ['pase', 'Pase'], ['rut', 'RUT'], ['salud', 'Salud'], ['pension', 'Pensión'], ['arl', 'ARL'], ['rethus', 'RETHUS'],
     ...Object.keys(c.attachments || {}).filter((k) => k.startsWith('titulos-')).map((k) => [k, 'Título ' + k.split('-')[1]])]
     .map(([kind, label]) => attachBtn(c, kind, label)).join('') || '<span class="muted">Ninguno</span>';
+
+  /** Perfil del cuidador: escolaridad y pase de conducción (vehículo y categorías). */
+  const caregiverProfile = (c) => `${EDUCATION[c.education] || '<span class="muted">—</span>'}${
+    c.license === 'si' ? `<span class="sub">Pase: ${VEHICLE[c.licenseVehicle] || ''} · ${esc(c.licenseCategories.join(', ')) || '—'}</span>`
+    : c.license === 'no' ? '<span class="sub">Sin pase de conducción</span>' : ''}`;
 
   /** Cuidadores en verificación (pestaña «Altas pendientes»): dar de alta o rechazar. */
   function renderCaregiverPending() {
@@ -178,7 +182,7 @@
         <tr>
           <td><strong>${esc(c.name)}</strong><span class="sub">@${esc(c.username)}</span>${docText(c)}${missingText(c)}</td>
           <td>${c.mobile ? `📱 ${esc(c.mobile)}` : '<span class="muted">Sin celular</span>'}${c.email ? `<span class="sub">${esc(c.email)}</span>` : ''}${c.address ? `<span class="sub">${esc(c.address)}</span>` : ''}</td>
-          <td>${EDUCATION[c.education] || '<span class="muted">—</span>'}</td>
+          <td>${caregiverProfile(c)}</td>
           <td><div class="attach-btns">${caregiverDocs(c)}</div></td>
           <td>${fmt(c.registeredAt)}</td>
           <td class="actions">
@@ -198,9 +202,9 @@
     $('cg-signup-body').innerHTML = list.length
       ? list.map((c) => `
         <tr>
-          <td><strong>${esc(c.name)}</strong><span class="sub">@${esc(c.username)}</span><span class="sub">Registro: ${fmt(c.registeredAt)}</span></td>
+          <td><strong>${esc(c.name)}</strong><span class="sub">@${esc(c.username)}</span>${docText(c)}<span class="sub">Registro: ${fmt(c.registeredAt)}</span></td>
           <td>${c.mobile ? `📱 ${esc(c.mobile)}` : '<span class="muted">Sin celular</span>'}${c.email ? `<span class="sub">${esc(c.email)}</span>` : ''}${c.address ? `<span class="sub">${esc(c.address)}</span>` : ''}</td>
-          <td>${EDUCATION[c.education] || '<span class="muted">—</span>'}</td>
+          <td>${caregiverProfile(c)}</td>
           <td><div class="attach-btns">${caregiverDocs(c)}</div></td>
           <td><span class="pill ${c.status}">${STATUS[c.status] || esc(c.status)}</span>${missingText(c)}</td>
           <td class="actions">${c.status === 'activo'
@@ -208,34 +212,6 @@
             : activateBtn(c)}</td>
         </tr>`).join('')
       : '<tr><td colspan="6" class="empty">Ningún cuidador se ha registrado desde «Crear cuenta».</td></tr>';
-  }
-
-  /** Colaboradores: formación, pase de conducción y afiliación a seguridad social. */
-  function renderCollaborators() {
-    const list = users.filter((u) => u.role === 'colaborador');
-    setCount('count-collab-verif', list.filter((u) => u.status === 'verificacion').length);
-    $('collab-body').innerHTML = list.length
-      ? list.map((c) => `
-        <tr>
-          <td><strong>${esc(c.name)}</strong><span class="sub">@${esc(c.username)}</span>${docText(c)}<span class="sub">Registro: ${fmt(c.registeredAt)}</span>
-            <div class="attach-btns">${attachBtn(c, 'documento', 'Documento')}</div></td>
-          <td>${c.mobile ? `📱 ${esc(c.mobile)}` : '<span class="muted">Sin celular</span>'}${c.email ? `<span class="sub">${esc(c.email)}</span>` : ''}${c.address ? `<span class="sub">${esc(c.address)}</span>` : ''}</td>
-          <td>${EDUCATION[c.education] || '<span class="muted">—</span>'}</td>
-          <td>${c.license === 'si'
-            ? `${VEHICLE[c.licenseVehicle] || ''}<span class="sub">Categoría: ${esc(c.licenseCategories.join(', ')) || '—'}</span>
-               <div class="attach-btns">${attachBtn(c, 'pase', 'Ver pase')}</div>`
-            : c.license === 'no' ? 'No tiene' : '<span class="muted">—</span>'}</td>
-          <td>${c.socialSecurity === 'si'
-            ? `Afiliado como independiente<div class="attach-btns">${
-              (attachBtn(c, 'salud', 'Salud') + attachBtn(c, 'pension', 'Pensión') + attachBtn(c, 'arl', 'ARL'))
-              || '<span class="sub">Sin certificados adjuntos</span>'}</div>`
-            : c.socialSecurity === 'no' ? 'No afiliado' : '<span class="muted">—</span>'}</td>
-          <td><span class="pill ${c.status}">${STATUS[c.status] || esc(c.status)}</span>${missingText(c)}</td>
-          <td class="actions">${c.status === 'activo'
-            ? `<button class="btn ghost small" data-status="inactivo" data-user="${esc(c.username)}">Inactivar</button>`
-            : activateBtn(c)}</td>
-        </tr>`).join('')
-      : '<tr><td colspan="7" class="empty">Todavía no hay colaboradores registrados.</td></tr>';
   }
 
   /** Abre un PDF adjunto en una pestaña nueva (la API exige el token, así que se descarga aquí). */
@@ -773,12 +749,6 @@
       if (b) setStatus(b.dataset.user, b.dataset.status);
     });
     $('cg-signup-body').addEventListener('click', (e) => {
-      const att = e.target.closest('button[data-attach]');
-      if (att) return openAttachment(att.dataset.user, att.dataset.attach, att);
-      const b = e.target.closest('button[data-status]');
-      if (b) setStatus(b.dataset.user, b.dataset.status);
-    });
-    $('collab-body').addEventListener('click', (e) => {
       const att = e.target.closest('button[data-attach]');
       if (att) return openAttachment(att.dataset.user, att.dataset.attach, att);
       const b = e.target.closest('button[data-status]');

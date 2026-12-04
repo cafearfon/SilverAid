@@ -113,33 +113,20 @@ export async function registerFamiliar(request: APIRequestContext, elderDocument
   return { username, password: PASSWORD, name, document };
 }
 
-const CAREGIVER_DOCS = { rutFile: pdf('rut.pdf'), certificate: pdf('salud.pdf'), pensionFile: pdf('pension.pdf'),
-  arlFile: pdf('arl.pdf'), rethusFile: pdf('rethus.pdf') };
+const CAREGIVER_DOCS = { documentFile: pdf('cedula.pdf'), rutFile: pdf('rut.pdf'), certificate: pdf('salud.pdf'),
+  pensionFile: pdf('pension.pdf'), arlFile: pdf('arl.pdf'), rethusFile: pdf('rethus.pdf') };
 
-/** Cuidador que se registra desde «Crear cuenta» (queda en verificación). */
-export async function registerCaregiver(request: APIRequestContext, { docs = false, titles = 0 } = {}) {
+/** Cuidador que se registra desde «Crear cuenta» (queda en verificación). Con docs, adjunta todo lo obligatorio;
+ *  con license, tiene pase de carro B1 (y con docs adjunta también el pase). */
+export async function registerCaregiver(request: APIRequestContext, { docs = false, titles = 0, license = false } = {}) {
   const username = uniq('cui');
   const name = 'Marta Cuidadora ' + username.slice(-4);
-  ok(await call(request, 'POST', '/api/register', {
-    body: { role: 'cuidador', username, password: PASSWORD, ...contact(name), education: 'tecnico',
-      titlesFiles: Array.from({ length: titles }, (_, i) => pdf(`titulo${i + 1}.pdf`)), ...(docs ? CAREGIVER_DOCS : {}) },
-  }), 201);
-  return { username, password: PASSWORD, name };
-}
-
-/** Colaborador (queda en verificación). Con docs, adjunta todo lo obligatorio. */
-export async function registerCollaborator(request: APIRequestContext, { docs = false, license = true } = {}) {
-  const username = uniq('col');
-  const name = 'Juan Colaborador ' + username.slice(-4);
   const document = docNumber();
   ok(await call(request, 'POST', '/api/register', {
-    body: {
-      role: 'colaborador', username, password: PASSWORD, ...contact(name), docType: 'CC', document, education: 'bachillerato',
+    body: { role: 'cuidador', username, password: PASSWORD, ...contact(name), docType: 'CC', document, education: 'tecnico',
       license: license ? 'si' : 'no', ...(license ? { licenseVehicle: 'carro', licenseCategories: ['B1'] } : {}),
-      socialSecurity: 'si',
-      ...(docs ? { documentFile: pdf('cedula.pdf'), certificate: pdf('salud.pdf'), pensionFile: pdf('pension.pdf'),
-        arlFile: pdf('arl.pdf'), ...(license ? { licenseFile: pdf('pase.pdf') } : {}) } : {}),
-    },
+      titlesFiles: Array.from({ length: titles }, (_, i) => pdf(`titulo${i + 1}.pdf`)),
+      ...(docs ? { ...CAREGIVER_DOCS, ...(license ? { licenseFile: pdf('pase.pdf') } : {}) } : {}) },
   }), 201);
   return { username, password: PASSWORD, name, document };
 }

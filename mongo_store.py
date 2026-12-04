@@ -11,7 +11,7 @@ Colecciones (base de datos MONGO_DATABASE, por defecto «silveraid»):
                  status, registeredBy, registeredAt, idDocument {type, number},
                  contact {address, phone, mobile, email},
                  elder {bloodType, clientId, health {diseases[], mobility}}        (adulto mayor)
-                 worker {education, driving {license, vehicle, categories[]}, socialSecurity}  (cuidador, colaborador)
+                 worker {education, driving {license, vehicle, categories[]}, socialSecurity}  (cuidador)
                  catalogSent {at, channel}                                          (cliente)
                  documents {documento|pase|salud|pension|arl|rut|rethus|pago: {fileName}, titulos: [{fileName}]}
     caregivers   ficha pública de cada cuidador: code, name, idNumber, birthDate, contact, zone, title,
@@ -180,7 +180,8 @@ DATE = {"bsonType": ["date", "string"]}
 REF = {"bsonType": ["objectId", "string"]}
 CONTACT = {"bsonType": "object", "properties": {"address": STR, "phone": STR, "mobile": STR, "email": STR}}
 
-ROLES = ["usuario", "cliente", "familiar", "cuidador", "colaborador", "admin", "user"]  # «user»: versión antigua
+# «user» y «colaborador»: versiones antiguas (server.py los lee como usuario y cuidador)
+ROLES = ["usuario", "cliente", "familiar", "cuidador", "colaborador", "admin", "user"]
 STATUSES = ["activo", "pendiente", "inactivo", "verificacion"]
 # Documento adjunto → columna de users donde se anota el nombre del archivo (los títulos van aparte).
 DOC_COLUMNS = {"documento": "adjunto_documento", "pase": "adjunto_pase", "salud": "certificado",

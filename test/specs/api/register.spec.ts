@@ -1,8 +1,8 @@
-// Registro público (/api/register) de los cinco tipos de cuenta y sus validaciones.
+// Registro público (/api/register) de los cuatro tipos de cuenta y sus validaciones.
 import { test, expect } from '@playwright/test';
 import {
   PASSWORD, adminLogin, adminUser, call, contact, docNumber, login, ok, pdf, registerCaregiver, registerClient,
-  registerCollaborator, registerFamiliar, registerSelfElder, uniq,
+  registerFamiliar, registerSelfElder, uniq,
 } from '../../support/api';
 
 const register = (request: any, body: Record<string, unknown>) => call(request, 'POST', '/api/register', { body });
@@ -134,53 +134,58 @@ test.describe('Familiar responsable', () => {
 });
 
 test.describe('Cuidador/a', () => {
-  test('sin documentos queda en verificación con los 5 obligatorios pendientes', async ({ request }) => {
+  test('sin documentos queda en verificación con los 6 obligatorios pendientes', async ({ request }) => {
     const cg = await registerCaregiver(request);
     const s = await login(request, cg.username, cg.password);
     const me = ok(await call(request, 'GET', '/api/me', { token: s.token })).user;
-    expect(me).toMatchObject({ role: 'cuidador', status: 'verificacion', education: 'tecnico' });
-    expect(me.missingDocuments).toEqual(['rut', 'salud', 'pension', 'arl', 'rethus']);
+    expect(me).toMatchObject({ role: 'cuidador', status: 'verificacion', education: 'tecnico', docType: 'CC',
+      document: cg.document, license: 'no', socialSecurity: 'si' });
+    expect(me.missingDocuments).toEqual(['documento', 'rut', 'salud', 'pension', 'arl', 'rethus']);
+  });
+
+  test('con pase de conducción también pide el pase', async ({ request }) => {
+    const cg = await registerCaregiver(request, { license: true });
+    const s = await login(request, cg.username, cg.password);
+    const me = ok(await call(request, 'GET', '/api/me', { token: s.token })).user;
+    expect(me).toMatchObject({ license: 'si', licenseVehicle: 'carro', licenseCategories: ['B1'] });
+    expect(me.requiredDocuments).toEqual(['documento', 'pase', 'rut', 'salud', 'pension', 'arl', 'rethus']);
   });
 
   test('con documentos y títulos no le falta nada', async ({ request }) => {
-    const cg = await registerCaregiver(request, { docs: true, titles: 2 });
+    const cg = await registerCaregiver(request, { docs: true, titles: 2, license: true });
     const s = await login(request, cg.username, cg.password);
     const me = ok(await call(request, 'GET', '/api/me', { token: s.token })).user;
     expect(me.missingDocuments).toEqual([]);
-    expect(me.attachments).toMatchObject({ rut: 'rut.pdf', 'titulos-1': 'titulo1.pdf', 'titulos-2': 'titulo2.pdf' });
+    expect(me.attachments).toMatchObject({ documento: 'cedula.pdf', pase: 'pase.pdf', rut: 'rut.pdf',
+      'titulos-1': 'titulo1.pdf', 'titulos-2': 'titulo2.pdf' });
   });
 
-  test('rechaza escolaridad inválida, más de 5 títulos y PDF de más de 300 KB', async ({ request }) => {
-    const base = { role: 'cuidador', username: uniq('cui'), password: PASSWORD, ...contact('Marta'), education: 'tecnico' };
+  test('rechaza documento, escolaridad, pase, más de 5 títulos y PDF de más de 300 KB', async ({ request }) => {
+    const base = { role: 'cuidador', username: uniq('cui'), password: PASSWORD, ...contact('Marta'), docType: 'CC',
+      document: docNumber(), education: 'tecnico', license: 'no' };
+    expect((await register(request, { ...base, docType: undefined })).body.error).toContain('tipo de documento del cuidador');
     expect((await register(request, { ...base, education: 'doctorado' })).body.error).toContain('escolaridad');
+    expect((await register(request, { ...base, license: undefined })).body.error).toContain('pase de conducción');
+    expect((await register(request, { ...base, license: 'si' })).body.error).toContain('carro, moto o ambos');
+    expect((await register(request, { ...base, license: 'si', licenseVehicle: 'ambos', licenseCategories: ['B1'] })).body.error)
+      .toContain('categoría de su pase para moto');
     expect((await register(request, { ...base, titlesFiles: Array(6).fill(pdf()) })).body.error).toContain('como máximo 5');
     const big = { name: 'rut.pdf', data: Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(301 * 1024)]).toString('base64') };
     expect((await register(request, { ...base, rutFile: big })).body.error).toContain('300 KB');
   });
-});
 
-test.describe('Colaborador/a', () => {
-  test('los documentos obligatorios dependen del pase y la seguridad social', async ({ request }) => {
-    const withLicense = await registerCollaborator(request, { license: true });
-    const s1 = await login(request, withLicense.username, withLicense.password);
-    const me1 = ok(await call(request, 'GET', '/api/me', { token: s1.token })).user;
-    expect(me1.requiredDocuments).toEqual(['documento', 'pase', 'salud', 'pension', 'arl']);
-    expect(me1).toMatchObject({ license: 'si', licenseVehicle: 'carro', licenseCategories: ['B1'], socialSecurity: 'si' });
-
-    const noLicense = await registerCollaborator(request, { license: false, docs: true });
-    const s2 = await login(request, noLicense.username, noLicense.password);
-    const me2 = ok(await call(request, 'GET', '/api/me', { token: s2.token })).user;
-    expect(me2.requiredDocuments).toEqual(['documento', 'salud', 'pension', 'arl']);
-    expect(me2.missingDocuments).toEqual([]);
+  test('no acepta dos cuentas con el mismo documento', async ({ request }) => {
+    const cg = await registerCaregiver(request);
+    const res = await register(request, { role: 'cuidador', username: uniq('cui'), password: PASSWORD, ...contact('Otra'),
+      docType: 'CC', document: cg.document, education: 'tecnico', license: 'no' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('Ya hay una cuenta registrada con su documento');
   });
 
-  test('valida pase, vehículo y categorías', async ({ request }) => {
-    const base = { role: 'colaborador', username: uniq('col'), password: PASSWORD, ...contact('Juan'), docType: 'CC',
-      document: docNumber(), education: 'primaria', socialSecurity: 'no' };
-    expect((await register(request, { ...base })).body.error).toContain('pase de conducción');
-    expect((await register(request, { ...base, license: 'si' })).body.error).toContain('carro, moto o ambos');
-    expect((await register(request, { ...base, license: 'si', licenseVehicle: 'ambos', licenseCategories: ['B1'] })).body.error)
-      .toContain('categoría de su pase para moto');
-    expect((await register(request, { ...base, license: 'no', socialSecurity: undefined })).body.error).toContain('seguridad social');
+  test('el rol colaborador ya no existe', async ({ request }) => {
+    const res = await register(request, { role: 'colaborador', username: uniq('col'), password: PASSWORD, ...contact('Juan') });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('«Cuidador/a»');
+    expect(res.body.error).not.toContain('Colaborador');
   });
 });

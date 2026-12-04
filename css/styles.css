@@ -524,7 +524,7 @@ body.contrast .sos-float { border-color: #fff; }
   .msg { max-width: 92%; }
 }
 
-/* Mis documentos (documentos.html): cuidador y colaborador */
+/* Mis documentos (documentos.html) del cuidador */
 .docs-page { max-width: 760px; display: grid; gap: 1rem; }
 .docs-page h1 { margin-bottom: 0; }
 .docs-page .card h2 { margin-top: 0; }

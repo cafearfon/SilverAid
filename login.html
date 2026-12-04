@@ -15,11 +15,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="css/styles.css?v=19">
+  <link rel="stylesheet" href="css/styles.css?v=20">
   <script>
     // Enlaces antiguos (login.html#registro-cuidador…) → la página de registro de ese rol.
     (function () {
-      const pages = { cliente: 'registro-familiar.html', cuidador: 'registro-cuidador.html', colaborador: 'registro-colaborador.html' };
+      const pages = { cliente: 'registro-familiar.html', cuidador: 'registro-cuidador.html', colaborador: 'registro-cuidador.html' };
       const m = location.hash.match(/^#registro-(cliente|cuidador|colaborador)$/);
       if (m) location.replace(pages[m[1]]);
     })();
@@ -68,13 +68,8 @@
         </a>
         <a class="role-link" href="registro-cuidador.html">
           <span class="role-emoji" aria-hidden="true">🧑‍⚕️</span>
-          <span><strong>Cuidador/a</strong><small>Ofrezco cuidados y acompañamiento a personas mayores.</small>
-            <small class="role-needs">Tenga a mano en PDF: RUT, certificados de salud, pensión, ARL y RETHUS, y sus títulos. Puede subirlos después. 4 pasos.</small></span>
-        </a>
-        <a class="role-link" href="registro-colaborador.html">
-          <span class="role-emoji" aria-hidden="true">🤝</span>
-          <span><strong>Colaborador/a</strong><small>Acompaño a trámites y citas, llevo medicamentos, conduzco…</small>
-            <small class="role-needs">Tenga a mano en PDF: documento de identidad y, si aplica, pase de conducción y certificados de salud, pensión y ARL. Puede subirlos después. 4 pasos.</small></span>
+          <span><strong>Cuidador/a</strong><small>Ofrezco cuidados y acompañamiento: compañía, trámites y citas, medicamentos, conducción…</small>
+            <small class="role-needs">Tenga a mano en PDF: documento de identidad, RUT, certificados de salud, pensión, ARL y RETHUS, sus títulos y, si conduce, su pase. Puede subirlos después. 4 pasos.</small></span>
         </a>
       </nav>
       <p class="login-switch">¿Ya tiene cuenta? <button type="button" class="link-btn" data-show="login">Iniciar sesión</button></p>
@@ -83,7 +78,7 @@
     <a href="index.html" class="back-link">← Volver a la página de inicio</a>
   </main>
 
-  <script src="js/auth.js?v=10"></script>
+  <script src="js/auth.js?v=11"></script>
   <script src="js/db.js?v=10"></script>
   <script src="js/pwa.js?v=13"></script>
   <script>

@@ -1,4 +1,4 @@
-/* Registro por pasos (registro-familiar/cuidador/colaborador.html): navegación entre pasos, validación,
+/* Registro por pasos (registro-familiar/cuidador.html): navegación entre pasos, validación,
    archivos PDF y envío. Cada página describe sus pasos con SAReg.init({ steps, body }). */
 (function () {
   const PHONE = /^[0-9+()\-\s]{7,20}$/;

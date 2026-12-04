@@ -23,7 +23,7 @@ const SYNC_TAG = 'sa-sync';
 
 const PAGE_URLS = [
   'index.html', 'login.html', 'app.html', 'usuario.html', 'admin.html', 'documentos.html', 'offline.html',
-  'registro-familiar.html', 'registro-cuidador.html', 'registro-colaborador.html',
+  'registro-familiar.html', 'registro-cuidador.html',
 ];
 const STATIC_URLS = [
   'css/styles.css', 'css/landing.css', 'manifest.webmanifest',

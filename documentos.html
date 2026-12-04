@@ -15,15 +15,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="css/styles.css?v=19">
-  <script src="js/auth.js?v=10"></script>
+  <link rel="stylesheet" href="css/styles.css?v=20">
+  <script src="js/auth.js?v=11"></script>
   <script src="js/db.js?v=10"></script>
   <script src="js/pwa.js?v=13"></script>
   <script>
     (function () {
       const s = SAAuth.get();
       if (!s) location.replace('login.html');
-      else if (!['cuidador', 'colaborador'].includes(s.role)) location.replace(SAAuth.home(s.role, s.status));
+      else if (s.role !== 'cuidador') location.replace(SAAuth.home(s.role, s.status));
     })();
   </script>
 </head>
@@ -134,7 +134,7 @@
       async function load() {
         try {
           ({ user } = await SAAuth.api('/api/me'));
-          if (!['cuidador', 'colaborador'].includes(user.role)) return location.replace(SAAuth.home(user.role, user.status));
+          if (user.role !== 'cuidador') return location.replace(SAAuth.home(user.role, user.status));
           render();
         } catch (err) { handleError(err); }
       }

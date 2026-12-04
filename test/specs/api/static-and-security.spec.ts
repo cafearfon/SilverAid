@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Archivos públicos', () => {
   for (const page of ['/', '/index.html', '/login.html', '/app.html', '/admin.html', '/usuario.html', '/documentos.html',
-    '/registro-familiar.html', '/registro-cuidador.html', '/registro-colaborador.html', '/offline.html']) {
+    '/registro-familiar.html', '/registro-cuidador.html', '/offline.html']) {
     test(`sirve ${page} como HTML UTF-8`, async ({ request }) => {
       const res = await request.get(page);
       expect(res.status()).toBe(200);
@@ -12,6 +12,12 @@ test.describe('Archivos públicos', () => {
       expect(await res.text()).toContain('SilverAid');
     });
   }
+
+  test('registro-colaborador.html (rol unido al de cuidador) redirige al registro de cuidador', async ({ request }) => {
+    const res = await request.get('/registro-colaborador.html?x=1', { maxRedirects: 0 });
+    expect(res.status()).toBe(301);
+    expect(res.headers()['location']).toBe('/registro-cuidador.html?x=1');
+  });
 
   test('JS y CSS se sirven como UTF-8 con ETag', async ({ request }) => {
     const js = await request.get('/js/admin.js');

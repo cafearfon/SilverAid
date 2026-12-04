@@ -2,7 +2,7 @@
 import { test, expect } from '@playwright/test';
 import {
   PASSWORD, adminLogin, adminUser, call, contact, createActiveElder, docNumber, login, ok, registerCaregiver,
-  registerClient, registerCollaborator, registerFamiliar, uniq,
+  registerClient, registerFamiliar, uniq,
 } from '../../support/api';
 
 test('solo el administrador usa /api/admin', async ({ request }) => {
@@ -90,7 +90,7 @@ test.describe('Usuarios (adultos mayores)', () => {
   });
 });
 
-test.describe('Cuidadores y colaboradores en verificación', () => {
+test.describe('Cuidadores en verificación', () => {
   test('no se activa a un cuidador con documentos pendientes', async ({ request }) => {
     const admin = await adminLogin(request);
     const cg = await registerCaregiver(request);
@@ -109,11 +109,11 @@ test.describe('Cuidadores y colaboradores en verificación', () => {
 
   test('el administrador descarga los PDF adjuntos', async ({ request }) => {
     const admin = await adminLogin(request);
-    const col = await registerCollaborator(request, { docs: true });
-    const doc = ok(await call(request, 'GET', `/api/admin/users/${col.username}/attachments/documento`, { token: admin.token }));
+    const cg = await registerCaregiver(request, { docs: true });
+    const doc = ok(await call(request, 'GET', `/api/admin/users/${cg.username}/attachments/documento`, { token: admin.token }));
     expect(doc).toMatchObject({ name: 'cedula.pdf', type: 'application/pdf' });
     expect(Buffer.from(doc.data, 'base64').toString().startsWith('%PDF')).toBe(true);
-    expect((await call(request, 'GET', `/api/admin/users/${col.username}/attachments/rut`, { token: admin.token })).status).toBe(404);
+    expect((await call(request, 'GET', `/api/admin/users/${cg.username}/attachments/pase`, { token: admin.token })).status).toBe(404);
   });
 
   test('rechazar (eliminar) una cuenta borra también sus adjuntos', async ({ request }) => {

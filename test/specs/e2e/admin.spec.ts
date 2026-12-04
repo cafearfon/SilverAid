@@ -3,7 +3,7 @@ import { Page } from '@playwright/test';
 import { test, expect, toast } from '../../support/fixtures';
 import {
   PASSWORD, adminLogin, adminUser, call, createActiveElder, docNumber, login, registerCaregiver, registerClient,
-  registerCollaborator, registerFamiliar, registerSelfElder, uniq,
+  registerFamiliar, registerSelfElder, uniq,
 } from '../../support/api';
 
 async function openAdmin(page: Page, signIn: any, tab = 'users') {
@@ -15,7 +15,7 @@ const row = (page: Page, body: string, text: string) => page.locator(`#${body} t
 
 test('las pestañas cambian de sección y recuerdan la dirección (#)', async ({ page, signIn }) => {
   await openAdmin(page, signIn);
-  for (const tab of ['clients', 'family', 'catalog', 'caregivers', 'collaborators', 'pending', 'sos', 'users']) {
+  for (const tab of ['clients', 'family', 'catalog', 'caregivers', 'pending', 'sos', 'users']) {
     await page.locator(`#tabs button[data-tab="${tab}"]`).click();
     await expect(page.locator('#tab-' + tab)).toBeVisible();
     await expect(page).toHaveURL(new RegExp('#' + tab + '$'));
@@ -85,7 +85,7 @@ test.describe('⏳ Altas pendientes', () => {
 
     const r2 = row(page, 'cg-pending-body', complete.name);
     await expect(r2).toContainText('Técnico');
-    await expect(r2.locator('[data-attach]')).toHaveText(['📄 RUT', '📄 Salud', '📄 Pensión', '📄 ARL', '📄 RETHUS', '📄 Título 1']);
+    await expect(r2.locator('[data-attach]')).toHaveText(['📄 Documento', '📄 RUT', '📄 Salud', '📄 Pensión', '📄 ARL', '📄 RETHUS', '📄 Título 1']);
     await r2.getByRole('button', { name: '✔ Dar de alta' }).click();
     await expect(toast(page, `@${complete.username} ya puede usar SilverAid.`)).toBeVisible();
     await expect(r2).toHaveCount(0);
@@ -360,18 +360,22 @@ test.describe('🧑‍⚕️ Cuidadores', () => {
   });
 });
 
-test.describe('🤝 Colaboradores', () => {
-  test('verifica y activa a un colaborador con todos los documentos', async ({ page, request, signIn }) => {
-    const col = await registerCollaborator(request, { docs: true });
-    const incomplete = await registerCollaborator(request);
-    await openAdmin(page, signIn, 'collaborators');
-    const r = row(page, 'collab-body', col.name);
-    await expect(r).toContainText('Categoría: B1');
-    await expect(r).toContainText('Afiliado como independiente');
+test.describe('🧑‍⚕️ Cuidadores registrados', () => {
+  test('muestra documento, pase y documentos; activa solo con todos los obligatorios', async ({ page, request, signIn }) => {
+    const cg = await registerCaregiver(request, { docs: true, license: true });
+    const incomplete = await registerCaregiver(request);
+    await openAdmin(page, signIn, 'caregivers');
+    const r = row(page, 'cg-signup-body', cg.name);
+    await expect(r).toContainText(cg.document);
+    await expect(r).toContainText('Pase: 🚗 Carro · B1');
+    await expect(r.locator('[data-attach]')).toHaveText(['📄 Documento', '📄 Pase', '📄 RUT', '📄 Salud', '📄 Pensión', '📄 ARL', '📄 RETHUS']);
     await r.getByRole('button', { name: '✔ Verificar y activar' }).click();
-    await expect(toast(page, `@${col.username} ya puede usar SilverAid.`)).toBeVisible();
+    await expect(toast(page, `@${cg.username} ya puede usar SilverAid.`)).toBeVisible();
     await expect(r.locator('.pill')).toHaveText('Activo');
-    await expect(row(page, 'collab-body', incomplete.name).getByRole('button', { name: 'Activar' })).toBeDisabled();
+    const r2 = row(page, 'cg-signup-body', incomplete.name);
+    await expect(r2).toContainText('Sin pase de conducción');
+    await expect(r2).toContainText('Faltan: Documento de identidad, RUT');
+    await expect(r2.getByRole('button', { name: 'Activar' })).toBeDisabled();
   });
 });
 

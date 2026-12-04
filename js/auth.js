@@ -4,7 +4,10 @@
 
   const SAAuth = (window.SAAuth = {
     get() {
-      try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; }
+      let s = null;
+      try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; }
+      if (s && s.role === 'colaborador') s.role = 'cuidador'; // rol antiguo, unido al de cuidador
+      return s;
     },
     set(session) {
       const before = SAAuth.get();
@@ -74,7 +77,6 @@
       cliente: 'Cliente',
       familiar: 'Familiar responsable',
       cuidador: 'Cuidador/a',
-      colaborador: 'Colaborador/a',
       admin: 'Administrador',
     },
 

@@ -2,7 +2,7 @@
 import { test, expect } from '@playwright/test';
 import {
   PASSWORD, adminLogin, call, createActiveElder, login, ok, pdf, registerCaregiver, registerClient,
-  registerCollaborator, registerFamiliar, uniq,
+  registerFamiliar, uniq,
 } from '../../support/api';
 
 test.describe('Mis adultos mayores (/api/elders)', () => {
@@ -110,7 +110,7 @@ test.describe('Mis documentos (/api/me/documents)', () => {
     const cg = await registerCaregiver(request);
     const s = await login(request, cg.username, cg.password);
     let user: any;
-    for (const kind of ['rut', 'salud', 'pension', 'arl', 'rethus']) {
+    for (const kind of ['documento', 'rut', 'salud', 'pension', 'arl', 'rethus']) {
       ({ user } = ok(await call(request, 'POST', '/api/me/documents', { token: s.token, body: { kind, file: pdf(`${kind}.pdf`) } })));
     }
     expect(user.missingDocuments).toEqual([]);
@@ -135,11 +135,12 @@ test.describe('Mis documentos (/api/me/documents)', () => {
   });
 
   test('cada rol solo sube sus documentos y solo PDF', async ({ request }) => {
-    const col = await registerCollaborator(request, { license: false });
-    const s = await login(request, col.username, col.password);
-    expect((await call(request, 'POST', '/api/me/documents', { token: s.token, body: { kind: 'rut', file: pdf() } })).body.error)
+    const cg = await registerCaregiver(request, { license: false });
+    const s = await login(request, cg.username, cg.password);
+    // Sin pase de conducción no le corresponde subir el pase.
+    expect((await call(request, 'POST', '/api/me/documents', { token: s.token, body: { kind: 'pase', file: pdf() } })).body.error)
       .toContain('no corresponde');
-    expect((await call(request, 'POST', '/api/me/documents', { token: s.token, body: { kind: 'pase', file: pdf() } })).status).toBe(400);
+    expect((await call(request, 'POST', '/api/me/documents', { token: s.token, body: { kind: 'pago', file: pdf() } })).status).toBe(400);
     const notPdf = await call(request, 'POST', '/api/me/documents', { token: s.token,
       body: { kind: 'documento', file: { name: 'x.pdf', data: Buffer.from('GIF89a').toString('base64') } } });
     expect(notPdf.body.error).toContain('debe ser un PDF');
