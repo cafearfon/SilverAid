@@ -9,6 +9,8 @@
 #   APP_DIR               carpeta del código en el NAS (por defecto /volume1/docker/silveraid/SilverAid)
 #   MONGO_DATA_DIR        carpeta de los datos de MongoDB (por defecto /volume1/docker/silveraid/datas)
 #   APP_PORT              puerto publicado de la aplicación (por defecto 58000; el proxy inverso apunta aquí)
+#   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM   servidor de correo (invitación al familiar responsable)
+#   PUBLIC_URL            dirección pública de SilverAid para los enlaces de los correos (https://…)
 # Fuera de Portainer, ponga esas variables en un archivo .env junto a este y ejecute:
 #   docker compose -f docker-compose.nas.yml up -d
 # El registro de silveraid_app debe terminar con «datos en MongoDB mongodb://db:27017/silveraid».
@@ -31,6 +33,13 @@ services:
       MONGO_PASSWORD: ${MONGO_ROOT_PASSWORD:?Defina MONGO_ROOT_PASSWORD}
       MONGO_AUTH_SOURCE: admin
       MONGO_DATABASE: ${MONGO_DATABASE:-silveraid}
+      # Correo de invitación al familiar responsable (opcional; sin SMTP_HOST se guarda en data/outbox/)
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
       TZ: America/Bogota
       PYTHONUNBUFFERED: "1"
     ports:

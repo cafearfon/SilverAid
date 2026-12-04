@@ -14,7 +14,8 @@ const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 
 rmSync(dataDir, { recursive: true, force: true });
 mkdirSync(dataDir, { recursive: true });
 
-const env = { ...process.env, STORAGE: 'txt', DATA_DIR: dataDir, ADMIN_PASSWORD: 'admin', PYTHONUNBUFFERED: '1' };
+// SMTP_HOST vacío: las pruebas nunca envían correos de verdad (aunque exista ../.env); quedan en .data/outbox.
+const env = { ...process.env, STORAGE: 'txt', DATA_DIR: dataDir, ADMIN_PASSWORD: 'admin', PYTHONUNBUFFERED: '1', SMTP_HOST: '' };
 delete env.PORT;
 const child = spawn(python, [path.join(root, 'server.py'), port], { cwd: root, env, stdio: ['ignore', 'inherit', 'pipe'] });
 

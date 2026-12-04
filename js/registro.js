@@ -128,6 +128,25 @@
       return null;
     }
 
+    /** Cuenta creada con invitación al familiar responsable: se le dice a quién se escribió antes de entrar. */
+    function showInviteSent({ name, email, linked }, home) {
+      const box = document.createElement('div');
+      box.className = 'invite-sent';
+      box.setAttribute('role', 'status');
+      const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      box.innerHTML = linked
+        ? `<h2>✅ Cuenta creada</h2><p><b>${esc(name)}</b> ya tenía cuenta de familiar responsable en SilverAid: quedó unido a su familia y le avisamos a <b>${esc(email)}</b>.</p>`
+        : `<h2>✅ Cuenta creada</h2><p>Enviamos un correo a <b>${esc(name)}</b> (<b>${esc(email)}</b>) con un enlace para crear su cuenta de familiar responsable.</p>
+           <p class="muted small-text">Si no lo ve, pídale que revise la carpeta de correo no deseado. El enlace vale 30 días.</p>`;
+      const go = document.createElement('a');
+      go.className = 'btn big';
+      go.href = home;
+      go.textContent = 'Continuar →';
+      box.appendChild(go);
+      form.replaceWith(box);
+      go.focus();
+    }
+
     prev.addEventListener('click', () => show(current - 1));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -145,10 +164,12 @@
       next.textContent = 'Creando cuenta…';
       try {
         const data = { ...(await body()), role, username: form.elements.username.value.trim(), password: form.elements.password.value };
-        await SAAuth.api('/api/register', { method: 'POST', body: data });
+        const created = await SAAuth.api('/api/register', { method: 'POST', body: data });
         const login = await SAAuth.api('/api/login', { method: 'POST', body: { username: data.username, password: data.password } });
         SAAuth.set({ token: login.token, username: login.user.username, name: login.user.name, role: login.user.role, status: login.user.status });
-        location.replace(SAAuth.home(login.user.role, login.user.status));
+        const home = SAAuth.home(login.user.role, login.user.status);
+        if (created.familyInvite) return showInviteSent(created.familyInvite, home);
+        location.replace(home);
       } catch (err) {
         showError(err.message);
         next.disabled = false;

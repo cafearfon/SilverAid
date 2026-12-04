@@ -1,5 +1,7 @@
 // Registro por pasos de cada tipo de cuenta (registro-familiar, registro-cuidador y registro-colaborador).
 import { Page } from '@playwright/test';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import path from 'node:path';
 import { test, expect } from '../../support/fixtures';
 import { PASSWORD, adminLogin, adminUser, docNumber, pdfFile, registerClient, uniq } from '../../support/api';
 
@@ -117,7 +119,7 @@ test.describe('Cliente', () => {
 test('adulto mayor: sus datos, su salud, acceso y comprobante de pago', async ({ page, request }) => {
   await page.goto('/registro-familiar.html?para=mi');
   await expect(page.locator('#reg-title')).toHaveText('👵 Registro de adulto mayor');
-  await expect(page.locator('#steps li')).toHaveCount(4);
+  await expect(page.locator('#steps li')).toHaveCount(5);
   await personal(page, 'Rosa Propia');
   const doc = await field(page, 'document').inputValue();
   await next(page);
@@ -128,10 +130,14 @@ test('adulto mayor: sus datos, su salud, acceso y comprobante de pago', async ({
   await field(page, 'otherDiseases').fill('glaucoma');
   await page.getByLabel('Sí, uso silla de ruedas').check();
   await next(page);
+  await expect(page.locator('#step-label')).toHaveText('Paso 3 de 5: Su familiar');
+  await page.getByLabel('Ahora no').check();
+  await expect(page.locator('#family-fields')).toBeHidden();
+  await next(page);
   const username = uniq('yo');
   await access(page, username);
   await next(page);
-  await expect(page.locator('#step-label')).toHaveText('Paso 4 de 4: Pago');
+  await expect(page.locator('#step-label')).toHaveText('Paso 5 de 5: Pago');
   await next(page);
   await expect(error(page)).toHaveText('Adjunte el comprobante de pago en PDF.');
   await field(page, 'paymentFile').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from('png') });
@@ -145,6 +151,90 @@ test('adulto mayor: sus datos, su salud, acceso y comprobante de pago', async ({
   const { users } = await adminUser(request, admin.token, username);
   expect(users.find((u: any) => u.username === doc)).toMatchObject({ status: 'pendiente', bloodType: 'B+',
     diseases: ['Párkinson', 'glaucoma'], mobility: 'silla', hasPassword: true });
+});
+
+/** Correo guardado en test/.data/outbox (el servidor de pruebas no tiene SMTP) para esa dirección. */
+async function mailTo(address: string) {
+  const outbox = path.resolve(__dirname, '../../.data/outbox');
+  await expect.poll(() => existsSync(outbox) && readdirSync(outbox)
+    .some((f) => readFileSync(path.join(outbox, f), 'utf8').includes(`To: ${address}`))).toBe(true);
+  const file = readdirSync(outbox).find((f) => readFileSync(path.join(outbox, f), 'utf8').includes(`To: ${address}`))!;
+  return readFileSync(path.join(outbox, file), 'utf8');
+}
+
+test('adulto mayor invita a su familiar responsable: correo, registro rellenado y familia unida', async ({ page, request, pageErrors }) => {
+  await page.goto('/registro-familiar.html?para=mi');
+  const elderName = 'Elvira Invita';
+  await personal(page, elderName);
+  const elderDoc = await field(page, 'document').inputValue();
+  await next(page);
+  await field(page, 'elderBloodType').selectOption('A+');
+  await page.getByLabel('Ninguna').check();
+  await page.getByLabel('No, me muevo sin ayuda').check();
+  await next(page);
+
+  // Paso «Su familiar»: validaciones y datos.
+  await expect(page.locator('#family-fields')).toBeVisible();
+  await next(page);
+  await expect(error(page)).toHaveText('Escriba el nombre y apellidos de su familiar.');
+  await field(page, 'famName').fill('Jorge Invitado');
+  await field(page, 'famRelation').selectOption('Hijo/a');
+  await field(page, 'famDocType').selectOption('CC');
+  await field(page, 'famDocument').fill(elderDoc);
+  await next(page);
+  await expect(error(page)).toHaveText('El documento de su familiar no puede ser el mismo que el suyo.');
+  const famDoc = docNumber();
+  await field(page, 'famDocument').fill(famDoc);
+  await field(page, 'famMobile').fill('310 555 0000');
+  await next(page);
+  await expect(error(page)).toContainText('Escriba el correo de su familiar');
+  const famEmail = `${uniq('jorge')}@correo.com`;
+  await field(page, 'famEmail').fill(famEmail);
+  await next(page);
+  await access(page, uniq('elv'));
+  await next(page);
+  await field(page, 'paymentFile').setInputFiles(pdfFile('pago.pdf'));
+  await next(page);
+
+  await expect(page.locator('.invite-sent')).toContainText(`Enviamos un correo a Jorge Invitado (${famEmail})`);
+  await page.getByRole('link', { name: 'Continuar →' }).click();
+  await expect(page).toHaveURL(/app\.html/);
+
+  // El correo trae el enlace al registro de familiar.
+  const mail = await mailTo(famEmail);
+  expect(mail).toContain(`Subject: ${elderName} le invita a SilverAid como familiar responsable`);
+  // Cuerpo en quoted-printable (UTF-8): se quitan los cortes «=» de fin de línea y se decodifican los «=XX».
+  const qp = mail.replace(/=\r?\n/g, '');
+  const decoded = Buffer.from(qp.replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))), 'latin1').toString('utf8');
+  const link = decoded.match(/registro-familiar\.html\?para=familiar&(?:amp;)?invitacion=[A-Za-z0-9_-]+/)![0]
+    .replace('&amp;', '&');
+  expect(decoded).toContain(`${elderName} se registró en SilverAid`);
+
+  // El familiar abre el enlace en otro navegador: datos rellenados, sin el paso del adulto mayor.
+  const ctx = await page.context().browser()!.newContext();
+  const fam = await ctx.newPage();
+  fam.on('pageerror', (err) => pageErrors.push(err.message));
+  await fam.goto('/' + link);
+  await expect(fam.locator('#invite-note')).toContainText(`Invitación de ${elderName} (Hijo/a)`);
+  await expect(fam.locator('#steps li')).toHaveCount(2);
+  await expect(field(fam, 'name')).toHaveValue('Jorge Invitado');
+  await expect(field(fam, 'document')).toHaveValue(famDoc);
+  await expect(field(fam, 'email')).toHaveValue(famEmail);
+  await field(fam, 'address').fill('Carrera 3 # 4-5');
+  await next(fam);
+  const famUser = uniq('jor');
+  await access(fam, famUser);
+  await next(fam);
+  await expect(error(fam)).toBeHidden();
+  await expect(fam).toHaveURL(/app\.html/);
+
+  // Unido al adulto mayor sin esperar aprobación; el enlace ya no sirve.
+  const admin = await adminLogin(request);
+  const { family } = await adminUser(request, admin.token, elderDoc);
+  expect(family[elderDoc]).toEqual([expect.objectContaining({ username: famUser, relation: 'Hijo/a', status: 'activo' })]);
+  await fam.goto('/' + link);
+  await expect(fam.locator('#invite-note')).toContainText('ya se usó o caducó');
+  await ctx.close();
 });
 
 test('familiar responsable: se une a un adulto mayor con su documento', async ({ page, request }) => {

@@ -13,7 +13,7 @@
 importScripts('js/db.js?v=10');
 
 const BUILD = 'dev'; // server.py → hora de arranque
-const VERSION = `v20-${BUILD}`;
+const VERSION = `v21-${BUILD}`;
 const STATIC = `sa-static-${VERSION}`;
 const PAGES = `sa-pages-${VERSION}`;
 const API = 'sa-api';

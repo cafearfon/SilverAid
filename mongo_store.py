@@ -17,6 +17,9 @@ Colecciones (base de datos MONGO_DATABASE, por defecto «silveraid»):
     caregivers   ficha pública de cada cuidador: code, name, idNumber, birthDate, contact, zone, title,
                  yearsExperience, skills[], availability {lun: [8, 9], …}, userId, registeredAt
     family       adulto mayor ↔ familiar responsable: elderId, memberId, relation, status, requestedBy, requestedAt
+    familyInvitations  invitación por correo al familiar responsable que indica el adulto mayor al registrarse:
+                 tokenHash (SHA-256 del enlace), elderId, name, relation, idDocument {type, number},
+                 contact {mobile, email}, status (pendiente/usada), createdAt, memberId (la cuenta que creó)
     attachments  PDF: userId, kind, fileName, uploadedAt, contentType, data (binario)
     appStates    datos de la app de cada usuario (sincronizados desde IndexedDB): userId, updatedAt (ms), data {…}
     sosCalls     llamadas del botón de pánico: code, createdAt, userId, username, name, reason,
@@ -385,6 +388,47 @@ class Family:
     ]
 
 
+class Invitations:
+    collection = "familyInvitations"
+    owner = None
+
+    @staticmethod
+    def key(doc):
+        return doc["tokenHash"]
+
+    @staticmethod
+    def encode(r, ids):
+        return prune({
+            "tokenHash": r["id"], "elderId": ids.ref(r.get("adulto")), "name": r.get("nombre"),
+            "relation": r.get("parentesco"),
+            "idDocument": {"type": r.get("tipo_documento"), "number": r.get("documento")},
+            "contact": {"mobile": r.get("celular"), "email": r.get("email")},
+            "status": r.get("estado"), "createdAt": to_date(r.get("fecha")), "memberId": ids.ref(r.get("familiar")),
+        })
+
+    @staticmethod
+    def decode(d, ids):
+        return {"id": d["tokenHash"], "adulto": ids.name(d.get("elderId")), "nombre": text(d.get("name")),
+                "parentesco": text(d.get("relation")), "tipo_documento": text(dig(d, "idDocument", "type")),
+                "documento": text(dig(d, "idDocument", "number")), "celular": text(dig(d, "contact", "mobile")),
+                "email": text(dig(d, "contact", "email")), "estado": text(d.get("status")),
+                "fecha": from_date(d.get("createdAt")), "familiar": ids.name(d.get("memberId"))}
+
+    schema = {
+        "bsonType": "object",
+        "required": ["tokenHash", "elderId", "name", "status", "createdAt"],
+        "properties": {
+            "tokenHash": {"bsonType": "string", "pattern": "^[0-9a-f]{64}$"}, "elderId": REF, "name": STR,
+            "relation": STR, "idDocument": {"bsonType": "object", "properties": {"type": STR, "number": STR}},
+            "contact": CONTACT, "status": {"enum": ["pendiente", "usada"]}, "createdAt": DATE, "memberId": REF,
+        },
+    }
+    indexes = [
+        ([("tokenHash", ASCENDING)], {"unique": True, "name": "token_unique"}),
+        ([("elderId", ASCENDING)], {"name": "elder"}),
+    ]
+
+
 class Attachments:
     collection = "attachments"
     owner = "userId"
@@ -526,7 +570,8 @@ class Services:
     indexes = [([("code", ASCENDING)], {"unique": True, "name": "code_unique"})]
 
 
-CODECS = {"users": Users, "caregivers": Caregivers, "family": Family, "attachments": Attachments,
+CODECS = {"users": Users, "caregivers": Caregivers, "family": Family, "invitations": Invitations,
+          "attachments": Attachments,
           "states": AppStates, "sos": SosCalls, "services": Services}
 
 

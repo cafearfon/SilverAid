@@ -16,7 +16,9 @@ Sirve la aplicación y una pequeña API. Los datos se guardan en estas tablas:
                  RETHUS y certificados de salud, pensión y ARL) en base64
     family       familiares responsables de cada adulto mayor: «adulto» ↔ «familiar» (cuenta de rol familiar),
                  parentesco y estado (activo o pendiente de aprobación). El cliente (users.cliente) va aparte
-    sos          registro de llamadas del botón de pánico
+    invitations  invitaciones por correo al familiar responsable que indica el adulto mayor al registrarse:
+                 sus datos personales, el adulto mayor y el estado (pendiente o usada); id = SHA-256 del enlace
+    sos         registro de llamadas del botón de pánico
     services     catálogo de servicios que el administrador envía a los clientes
 
 Almacenamiento (variable STORAGE):
@@ -33,6 +35,10 @@ Con mongo las sesiones se guardan en la base de datos (caducan a los 30 días); 
 
 Otras variables: HOST (127.0.0.1), PORT (8000), DATA_DIR (./data),
                  ADMIN_PASSWORD (contraseña inicial de «admin»; por defecto «admin»).
+Correo (invitación al familiar responsable): SMTP_HOST, SMTP_PORT (587; 465 = SSL), SMTP_USER, SMTP_PASSWORD,
+                 SMTP_FROM (por defecto SMTP_USER), PUBLIC_URL (dirección pública para los enlaces, p. ej.
+                 https://silveraid.midominio.com; si falta se usa la de la petición). Sin SMTP_HOST los correos no se
+                 envían: se guardan en DATA_DIR/outbox/ como .eml.
 
 Roles:   usuario (adulto mayor), cliente (contrata y registra al adulto mayor), familiar (familiar responsable),
          cuidador, colaborador
@@ -60,6 +66,25 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 BUILD = str(int(time.time()))  # hora de arranque: versión de sw.js (ver send_service_worker)
+
+
+def load_env_file(path):
+    """Lee un archivo .env (CLAVE=valor por línea, # comentarios) sin pisar las variables ya definidas:
+    las del sistema, Docker o Portainer mandan. Ahí van los secretos, como la contraseña del correo."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        os.environ.setdefault(key.strip(), value)
+
+
+load_env_file(ROOT / ".env")
 DATA = Path(os.environ.get("DATA_DIR") or ROOT / "data")
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else int(os.environ.get("PORT", "8000"))
@@ -72,6 +97,15 @@ MYSQL = {
     "password": os.environ.get("MYSQL_PASSWORD", ""),
     "database": os.environ.get("MYSQL_DATABASE", "silveraid"),
 }
+SMTP = {
+    "host": os.environ.get("SMTP_HOST", ""),
+    "port": int(os.environ.get("SMTP_PORT") or "587"),
+    "user": os.environ.get("SMTP_USER", ""),
+    "password": os.environ.get("SMTP_PASSWORD", "").replace(" ", ""),  # Gmail muestra la clave de aplicación con espacios
+    "sender": os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER") or "SilverAid <no-reply@silveraid.local>",
+}
+PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
+MAIL_LOGO = ROOT / "assets" / "brand" / "silveraid-horizontal-color-correo.png"  # PNG 560×144 del logo horizontal
 if STORAGE not in ("txt", "mysql", "mongo"):
     sys.exit(f"STORAGE debe ser «txt», «mysql» o «mongo» (se recibió «{STORAGE}»).")
 
@@ -533,6 +567,140 @@ def drop_links(links, username):
     return [r for r in links if key not in (r["adulto"].lower(), r["familiar"].lower())]
 
 
+# Invitaciones al familiar responsable: el adulto mayor que se registra a sí mismo puede dar los datos de su
+# familiar; se le envía un correo con un enlace (registro-familiar.html?para=familiar&invitacion=…) que abre el
+# registro de familiar ya rellenado y, al crear la cuenta, lo une al adulto mayor sin esperar aprobación (lo invitó
+# el propio adulto mayor). Solo se guarda el SHA-256 del enlace, como con las sesiones.
+INVITES = Table("invitations.txt", ["id", "adulto", "nombre", "parentesco", "tipo_documento", "documento",
+                                    "celular", "email", "estado", "fecha", "familiar"])
+INVITE_DAYS = 30  # vigencia del enlace
+
+
+def invite_id(token):
+    return hashlib.sha256(str(token or "").encode("utf-8")).hexdigest()
+
+
+def find_invite(token):
+    """Invitación pendiente y vigente de ese enlace, o None (se llama dentro de `lock`)."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,80}", str(token or "")):
+        return None
+    row = next((r for r in INVITES.read() if r["id"] == invite_id(token)), None)
+    if not row or row["estado"] != "pendiente":
+        return None
+    try:
+        age = datetime.now() - datetime.strptime(row["fecha"], "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+    return row if age.days < INVITE_DAYS else None
+
+
+def family_invite(data, elder_doc):
+    """Valida los datos del familiar responsable que da el adulto mayor al registrarse (data["family"]).
+    Devuelve (invitación sin adulto ni id, error); (None, None) si no quiere invitar a nadie."""
+    fam = data.get("family")
+    if not isinstance(fam, dict):
+        return None, None
+    name = str(fam.get("name") or "").strip()
+    if validate_name(name):
+        return None, "Escriba el nombre completo de su familiar responsable."
+    relation = clean(fam.get("relation"), 40)
+    if not relation:
+        return None, "Seleccione el parentesco de su familiar responsable."
+    doc_type, doc, error = validate_document(fam.get("docType"), fam.get("document"), "de su familiar responsable")
+    if error:
+        return None, error
+    if (doc_type, doc) == elder_doc:
+        return None, "El documento de su familiar responsable no puede ser el mismo que el suyo."
+    mobile, email = clean(fam.get("mobile"), 20), clean(fam.get("email"), 80)
+    if not PHONE_RE.match(mobile):
+        return None, "Escriba un celular válido para su familiar responsable (7 a 20 dígitos)."
+    if not EMAIL_RE.match(email):
+        return None, "Escriba un correo electrónico válido para su familiar responsable: allí le enviaremos la invitación."
+    return {"nombre": name[:80], "parentesco": relation, "tipo_documento": doc_type, "documento": doc,
+            "celular": mobile, "email": email, "estado": "pendiente", "fecha": now(), "familiar": ""}, None
+
+
+# ------------------------------------------------------------------ correo
+def send_mail(to, subject, body, html=None):
+    """Envía un correo en segundo plano (el registro no espera al servidor de correo). Sin SMTP_HOST lo guarda en
+    DATA_DIR/outbox/ para poder revisarlo."""
+    from email.message import EmailMessage
+    from email.utils import formatdate, make_msgid
+
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = SMTP["sender"], to, subject
+    msg["Date"], msg["Message-ID"] = formatdate(localtime=True), make_msgid(domain="silveraid")
+    msg.set_content(body)
+    if html:
+        msg.add_alternative(html, subtype="html")
+        # Logo incrustado (cid:logo): los clientes de correo no muestran SVG ni dependen de que el servidor sea público.
+        if "cid:logo" in html and MAIL_LOGO.exists():
+            msg.get_payload()[1].add_related(MAIL_LOGO.read_bytes(), "image", "png", cid="<logo>",
+                                             filename="silveraid.png", disposition="inline")
+
+    def deliver():
+        try:
+            if not SMTP["host"]:
+                outbox = DATA / "outbox"
+                outbox.mkdir(parents=True, exist_ok=True)
+                path = outbox / f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}.eml"
+                path.write_bytes(bytes(msg))
+                print(f"  · correo para {to} guardado en {path} (sin SMTP_HOST no se envía)")
+                return
+            import smtplib
+            if SMTP["port"] == 465:
+                server = smtplib.SMTP_SSL(SMTP["host"], SMTP["port"], timeout=20)
+            else:
+                server = smtplib.SMTP(SMTP["host"], SMTP["port"], timeout=20)
+                server.starttls()
+            with server:
+                if SMTP["user"]:
+                    server.login(SMTP["user"], SMTP["password"])
+                server.send_message(msg)
+            print(f"  · correo enviado a {to}: {subject}")
+        except Exception as exc:  # el registro ya se hizo: solo se informa
+            print(f"  · no se pudo enviar el correo a {to}: {exc}")
+
+    threading.Thread(target=deliver, daemon=True).start()
+
+
+def html_escape(text):
+    return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def send_family_invite(invite, elder_name, base_url, token=None):
+    """Correo al familiar responsable: con token, el enlace para crear su cuenta; sin token (ya tenía cuenta de
+    familiar y quedó unido), solo el aviso."""
+    first = invite["nombre"].split()[0]
+    if token:
+        link = f"{base_url}/registro-familiar.html?para=familiar&invitacion={token}"
+        subject = f"{elder_name} le invita a SilverAid como familiar responsable"
+        body = (f"Hola, {first}:\n\n{elder_name} se registró en SilverAid y le indicó como su familiar responsable "
+                f"({invite['parentesco']}).\n\nCree su cuenta con este enlace (ya tiene sus datos; solo le falta "
+                f"la dirección, el usuario y la contraseña):\n\n{link}\n\nAl crearla podrá acompañarle desde la "
+                f"aplicación: recibirá sus avisos de medicamentos y emergencias. El enlace vale {INVITE_DAYS} días.\n\n"
+                "Si no conoce a esta persona, ignore este correo.\n\n— SilverAid")
+        action = (f'<p><a href="{html_escape(link)}" style="display:inline-block;background:#92400E;color:#fff;'
+                  'padding:14px 22px;border-radius:10px;text-decoration:none;font-weight:600">Crear mi cuenta</a></p>'
+                  f'<p style="color:#666;font-size:14px">O copie este enlace: {html_escape(link)}<br>'
+                  f"Vale {INVITE_DAYS} días. Si no conoce a esta persona, ignore este correo.</p>")
+        intro = "Cree su cuenta para acompañarle desde la aplicación: recibirá sus avisos de medicamentos y emergencias."
+    else:
+        subject = f"Ya acompaña a {elder_name} en SilverAid"
+        body = (f"Hola, {first}:\n\n{elder_name} se registró en SilverAid y le indicó como su familiar responsable "
+                f"({invite['parentesco']}). Como ya tiene cuenta, quedó unido a su familia: entre en SilverAid "
+                f"para acompañarle.\n\n{base_url}/login.html\n\n— SilverAid")
+        action = f'<p><a href="{html_escape(base_url)}/login.html">Entrar en SilverAid</a></p>'
+        intro = "Como ya tiene cuenta, quedó unido a su familia: entre en SilverAid para acompañarle."
+    html = (f'<div style="font-family:Arial,sans-serif;font-size:17px;line-height:1.5;color:#222;max-width:560px">'
+            '<p style="margin:0 0 24px;padding-bottom:16px;border-bottom:3px solid #D6A05C">'
+            '<img src="cid:logo" alt="SilverAid" width="210" height="54" style="display:block;border:0"></p>'
+            f"<p>Hola, {html_escape(first)}:</p><p><b>{html_escape(elder_name)}</b> se registró en SilverAid y le "
+            f"indicó como su familiar responsable ({html_escape(invite['parentesco'])}).</p><p>{intro}</p>{action}"
+            "<p>— SilverAid</p></div>")
+    send_mail(invite["email"], subject, body, html)
+
+
 def elder_family(users, links, elder, active_only=False):
     """Familiares responsables de un adulto mayor (rol familiar): primero los activos y luego las solicitudes."""
     out = []
@@ -811,61 +979,68 @@ def new_account(users, data, role, status, registered_by=""):
 def sign_up(data, role, registered_by=""):
     """Alta de un cliente (con su adulto mayor, pendiente de alta), de un familiar responsable (que pide unirse a un
     adulto mayor ya registrado), de un cuidador o de un colaborador. La usan el registro público y el administrador
-    (registered_by). Devuelve (cuenta, error, adulto mayor al que se unió el familiar o None)."""
+    (registered_by). Devuelve (cuenta, error, adulto mayor al que se unió el familiar o None, invitación o None).
+    La invitación es la del familiar responsable que indicó el adulto mayor al registrarse: {"row": fila de
+    invitations o del familiar que ya tenía cuenta, "token": enlace del correo (None si ya tenía cuenta)}."""
     # Todos los roles del registro: dirección, celular y correo obligatorios.
     extra = {"direccion": clean(data.get("address"), 120), "celular": clean(data.get("mobile"), 20),
              "email": clean(data.get("email"), 80)}
     if not extra["direccion"]:
-        return None, "Escriba su dirección.", None
+        return None, "Escriba su dirección.", None, None
     if not PHONE_RE.match(extra["celular"]):
-        return None, "Escriba un número de celular válido (7 a 20 dígitos).", None
+        return None, "Escriba un número de celular válido (7 a 20 dígitos).", None, None
     if not EMAIL_RE.match(extra["email"]):
-        return None, "Escriba un correo electrónico válido.", None
-    elder = files = joined = None
+        return None, "Escriba un correo electrónico válido.", None, None
+    elder = files = joined = invite = invited = None
     if role in DOCUMENT_ROLES:
         whose = {"cliente": "del cliente", "familiar": "del familiar responsable"}.get(role, "del colaborador")
         doc_type, doc, error = validate_document(data.get("docType"), data.get("document"), whose)
         if error:
-            return None, error, None
+            return None, error, None, None
         extra.update({"tipo_documento": doc_type, "documento": doc})
     if role in ATTACHMENT_ROLES:
         profile, files, error = (collaborator_profile if role == "colaborador" else caregiver_profile)(data)
         if error:
-            return None, error, None
+            return None, error, None, None
         extra.update(profile)
-    if role == "familiar" and not (registered_by and data.get("joinElder")):
+    token = None if registered_by else str(data.get("invitation") or "").strip() or None
+    if role == "familiar" and not (registered_by and data.get("joinElder")) and not token:
         # El familiar indica el documento del adulto mayor al que quiere unirse (el administrador, su usuario).
         j_type, j_doc, error = validate_document(data.get("elderDocType"), data.get("elderDocument"), "del adulto mayor")
         if error:
-            return None, error, None
+            return None, error, None, None
     if role == "cliente":
         # Datos del adulto mayor que registra el cliente.
         if data.get("selfElder"):
             # El adulto mayor se registra a sí mismo: adjunta el comprobante de pago (PDF, máx. 300 KB).
             payment, error = decode_pdf(data.get("paymentFile"), "pago")
             if error:
-                return None, error, None
+                return None, error, None, None
             files = {"pago": payment}
             extra["adjunto_pago"] = payment["nombre_archivo"]
             # El cliente es también el adulto mayor: su ficha usa sus propios datos.
             data = {**data, "elderName": data.get("name"), "elderDocType": doc_type, "elderDocument": doc,
                     "elderAddress": extra["direccion"], "elderMobile": extra["celular"], "elderEmail": extra["email"]}
+            # Familiar responsable al que invita (opcional): recibirá un correo para crear su cuenta.
+            invite, error = family_invite(data, (doc_type, doc))
+            if error:
+                return None, error, None, None
         elder_name = str(data.get("elderName") or "").strip()
         error = validate_name(elder_name) and "Escriba el nombre completo del usuario (adulto mayor)."
         if error:
-            return None, error, None
+            return None, error, None, None
         e_type, e_doc, error = validate_document(data.get("elderDocType"), data.get("elderDocument"), "del usuario")
         if error:
-            return None, error, None
+            return None, error, None, None
         if (e_type, e_doc) == (doc_type, doc) and not data.get("selfElder"):
-            return None, "El documento del usuario no puede ser el mismo que el del cliente.", None
+            return None, "El documento del usuario no puede ser el mismo que el del cliente.", None, None
         elder = {"nombre": elder_name[:80], "tipo_documento": e_type, "documento": e_doc,
                  "direccion": clean(data.get("elderAddress"), 120), "celular": clean(data.get("elderMobile"), 20),
                  "email": clean(data.get("elderEmail"), 80), "tipo_sangre": str(data.get("elderBloodType") or "")}
         if not elder["direccion"]:
-            return None, "Escriba la dirección del usuario (adulto mayor).", None
+            return None, "Escriba la dirección del usuario (adulto mayor).", None, None
         if not PHONE_RE.match(elder["celular"]):
-            return None, "Escriba un celular válido para el usuario (7 a 20 dígitos).", None
+            return None, "Escriba un celular válido para el usuario (7 a 20 dígitos).", None, None
         # Cuestionario de salud: enfermedades (o «Ninguna») y movilidad. Obligatorio en el registro público; el
         # administrador puede dejarlo para después.
         diseases = data.get("diseases")
@@ -873,19 +1048,27 @@ def sign_up(data, role, registered_by=""):
         diseases = [d for d in diseases if d][:12]
         mobility = str(data.get("mobility") or "")
         if not registered_by and not diseases:
-            return None, "Indique qué enfermedades tiene el adulto mayor (o «Ninguna»).", None
+            return None, "Indique qué enfermedades tiene el adulto mayor (o «Ninguna»).", None, None
         if (mobility or not registered_by) and mobility not in MOBILITY:
-            return None, "Indique si la movilidad del adulto mayor es limitada.", None
+            return None, "Indique si la movilidad del adulto mayor es limitada.", None, None
         elder.update(enfermedades=",".join(diseases)[:255], movilidad=mobility)
         if elder["tipo_sangre"] not in BLOOD_TYPES:
-            return None, "Seleccione el tipo de sangre del usuario.", None
+            return None, "Seleccione el tipo de sangre del usuario.", None, None
         if elder["email"] and not EMAIL_RE.match(elder["email"]):
-            return None, "El correo electrónico del usuario no es válido.", None
+            return None, "El correo electrónico del usuario no es válido.", None, None
     with lock:
         users = read_users()
         error = None
         if role in DOCUMENT_ROLES and document_owner(users, extra["tipo_documento"], extra["documento"]):
             error = "Ya hay una cuenta registrada con su documento de identidad."
+        elif role == "familiar" and token:
+            # Viene del enlace del correo que le envió el adulto mayor al registrarse.
+            invited = find_invite(token)
+            joined = invited and find_user(users, invited["adulto"])
+            if not joined or joined["rol"] != "usuario":
+                joined = None
+                error = ("Esta invitación ya se usó o caducó. Regístrese como familiar responsable con el documento "
+                         "del adulto mayor.")
         elif role == "familiar":
             joined = (find_user(users, str(data.get("joinElder"))) if registered_by and data.get("joinElder")
                       else document_owner(users, j_type, j_doc, "usuario"))
@@ -908,6 +1091,13 @@ def sign_up(data, role, registered_by=""):
                              "Elija un nombre de usuario distinto al documento del adulto mayor.")
                 elif not elder["usuario"]:
                     error = "Ese adulto mayor ya está registrado en SilverAid."
+                elif invite:
+                    member = document_owner(users, invite["tipo_documento"], invite["documento"])
+                    if member and member["rol"] != "familiar":
+                        error = ("Ya hay una cuenta de SilverAid con el documento de su familiar responsable. Revise "
+                                 "el número o elija «Ahora no» e invítele más adelante.")
+                    elif member:  # ya es familiar responsable de otra persona: se une directamente
+                        invite.update(estado="usada", familiar=member["usuario"])
         user = None
         if not error:
             # Cuidador y colaborador quedan en verificación hasta que el administrador revise sus documentos.
@@ -925,18 +1115,40 @@ def sign_up(data, role, registered_by=""):
             # Primero la cuenta: la familia y los adjuntos se refieren a ella (en MongoDB, por su ObjectId).
             USERS.write(users)
             if joined:
-                # Solicitud para unirse a la familia (activa si lo registra el administrador).
+                # Solicitud para unirse a la familia (activa si lo registra el administrador o si viene de la
+                # invitación del propio adulto mayor).
                 links = FAMILY.read()
-                set_link(links, joined["usuario"], user["usuario"], "activo" if registered_by else "pendiente",
-                         registered_by or user["usuario"], str(data.get("relation") or ""))
+                if invited:
+                    set_link(links, joined["usuario"], user["usuario"], "activo", joined["usuario"],
+                             invited["parentesco"])
+                else:
+                    set_link(links, joined["usuario"], user["usuario"], "activo" if registered_by else "pendiente",
+                             registered_by or user["usuario"], str(data.get("relation") or ""))
                 FAMILY.write(links)
+                if invited:
+                    rows = INVITES.read()
+                    for r in rows:
+                        if r["id"] == invited["id"]:
+                            r.update(estado="usada", familiar=user["usuario"])
+                    INVITES.write(rows)
+            if invite:
+                invite["adulto"] = row["usuario"]
+                if invite["familiar"]:  # ya tenía cuenta de familiar: unido al momento, sin enlace
+                    links = FAMILY.read()
+                    set_link(links, row["usuario"], invite["familiar"], "activo", row["usuario"], invite["parentesco"])
+                    FAMILY.write(links)
+                else:
+                    invite_token = secrets.token_urlsafe(24)
+                    invite["id"] = invite_id(invite_token)
+                    INVITES.write(INVITES.read() + [invite])
             if files:
                 key = user["usuario"].lower()
                 ATTACHMENTS.write([{**f, "id": f"{key}:{kind}", "usuario": user["usuario"]} for kind, f in files.items()],
                                   owner=key)
     if error:
-        return None, error, None
-    return user, None, joined
+        return None, error, None, None
+    sent = invite and {"row": invite, "token": None if invite["familiar"] else invite_token, "elder": elder["nombre"]}
+    return user, None, joined, sent
 
 
 def read_state(username):
@@ -1002,6 +1214,15 @@ class Handler(SimpleHTTPRequestHandler):
 
     def fail(self, status, message):
         self.send_json(status, {"error": message})
+
+    def base_url(self):
+        """Dirección pública para los enlaces de los correos: PUBLIC_URL o la de la petición (detrás de un proxy
+        inverso, sus cabeceras X-Forwarded-*)."""
+        if PUBLIC_URL:
+            return PUBLIC_URL
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or f"localhost:{PORT}"
+        proto = self.headers.get("X-Forwarded-Proto") or "http"
+        return f"{proto.split(',')[0].strip()}://{host.split(',')[0].strip()}"
 
     def read_json(self, limit=20_000):
         length = int(self.headers.get("Content-Length") or 0)
@@ -1094,6 +1315,18 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/sw.js":
                 return self.send_service_worker()
             return super().do_GET()
+
+        m = re.fullmatch(r"/api/invitations/([^/]+)", path)
+        if m:
+            with lock:
+                invite = find_invite(m.group(1))
+                elder = invite and find_user(read_users(), invite["adulto"])
+            if not invite or not elder:
+                return self.fail(HTTPStatus.NOT_FOUND, "Esta invitación ya se usó o caducó.")
+            return self.send_json(HTTPStatus.OK, {
+                "name": invite["nombre"], "relation": invite["parentesco"], "docType": invite["tipo_documento"],
+                "document": invite["documento"], "mobile": invite["celular"], "email": invite["email"],
+                "elderName": elder["nombre"]})
 
         if path == "/api/me":
             user = self.auth(verifying=True)
@@ -1214,10 +1447,16 @@ class Handler(SimpleHTTPRequestHandler):
             if role not in SELF_SIGNUP_ROLES:
                 return self.fail(HTTPStatus.BAD_REQUEST,
                                  "Elija «Adulto mayor», «Cliente», «Familiar responsable», «Cuidador/a» o «Colaborador/a».")
-            user, error, joined = sign_up(data, role)
+            user, error, joined, invite = sign_up(data, role)
             if error:
                 return self.fail(HTTPStatus.BAD_REQUEST, error)
-            return self.send_json(HTTPStatus.CREATED, {"user": public_user(user), "joinRequested": bool(joined)})
+            out = {"user": public_user(user), "joinRequested": bool(joined and not data.get("invitation")),
+                   "joined": bool(joined and data.get("invitation"))}
+            if invite:
+                send_family_invite(invite["row"], invite["elder"], self.base_url(), invite["token"])
+                out["familyInvite"] = {"name": invite["row"]["nombre"], "email": invite["row"]["email"],
+                                       "linked": not invite["token"]}
+            return self.send_json(HTTPStatus.CREATED, out)
 
         if path == "/api/elders":
             # Un cliente (familiar) registra a su adulto mayor; queda pendiente de alta.
@@ -1298,7 +1537,7 @@ class Handler(SimpleHTTPRequestHandler):
             admin = self.auth("admin")
             if not admin:
                 return
-            user, error, _ = sign_up({**data, "joinElder": ""}, "cliente", admin["usuario"])
+            user, error, _, _ = sign_up({**data, "joinElder": ""}, "cliente", admin["usuario"])
             if error:
                 return self.fail(HTTPStatus.BAD_REQUEST, error)
             return self.send_json(HTTPStatus.CREATED, {"user": public_user(user)})
@@ -1310,7 +1549,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if not data.get("joinElder"):
                 return self.fail(HTTPStatus.BAD_REQUEST, "Elija el adulto mayor.")
-            user, error, joined = sign_up(data, "familiar", admin["usuario"])
+            user, error, joined, _ = sign_up(data, "familiar", admin["usuario"])
             if error:
                 return self.fail(HTTPStatus.BAD_REQUEST, error)
             return self.send_json(HTTPStatus.CREATED, {"user": public_user(user), "joined": joined["nombre"]})
@@ -1479,6 +1718,7 @@ class Handler(SimpleHTTPRequestHandler):
                 # Primero lo que depende de la cuenta (en MongoDB se busca por su ObjectId) y al final la cuenta.
                 drop_sessions(target)
                 FAMILY.write(drop_links(FAMILY.read(), target))
+                INVITES.write([r for r in INVITES.read() if r["adulto"].lower() != target.lower()])
                 ATTACHMENTS.write([], owner=target)  # documentos del colaborador o comprobante de pago del cliente
                 STATES.write([], owner=target)
                 users.remove(user)
@@ -1731,7 +1971,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 # Orden de creación e importación: users primero, porque las demás tablas se refieren a sus cuentas.
-TABLES = (USERS, CAREGIVERS, SOS, SERVICES, ATTACHMENTS, STATES, FAMILY)
+TABLES = (USERS, CAREGIVERS, SOS, SERVICES, ATTACHMENTS, STATES, FAMILY, INVITES)
 
 
 def connect():

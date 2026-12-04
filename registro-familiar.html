@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="css/styles.css?v=17">
+  <link rel="stylesheet" href="css/styles.css?v=18">
 </head>
 <body class="login-page">
   <main class="login-wrap wizard-wrap">
@@ -31,6 +31,8 @@
         <p class="sr-only" id="step-label" aria-live="polite"></p>
 
         <section class="step" data-title="Sus datos">
+          <!-- Familiar que llega desde el correo de invitación (?para=familiar&invitacion=…) -->
+          <div class="info-box" id="invite-note" hidden></div>
           <label>Nombre y apellidos * <input name="name" autocomplete="name" required maxlength="80" placeholder="Ej. Laura Gómez Ruiz"></label>
           <div class="form-row">
             <label>Tipo de documento *
@@ -120,6 +122,42 @@
           </div>
         </section>
 
+        <!-- Solo en el registro del adulto mayor (?para=mi): su familiar responsable recibe un correo para crear su cuenta -->
+        <section class="step" data-title="Su familiar" id="family-step" hidden>
+          <p class="info-box small-text">Su familiar responsable le acompaña desde la aplicación: recibe sus avisos de medicamentos y emergencias. Escriba sus datos y le enviaremos un correo para que cree su cuenta.</p>
+          <fieldset class="choice-group" id="invite-q">
+            <legend>¿Quiere registrar a su familiar responsable? *</legend>
+            <label><input type="radio" name="inviteFamily" value="si" checked> Sí, enviarle la invitación</label>
+            <label><input type="radio" name="inviteFamily" value="no"> Ahora no</label>
+          </fieldset>
+          <div class="step-group" id="family-fields">
+            <label>Nombre y apellidos de su familiar * <input name="famName" autocomplete="off" maxlength="80" placeholder="Ej. Jorge Pérez Ruiz"></label>
+            <label>Parentesco *
+              <select name="famRelation">
+                <option value="">Seleccione…</option>
+                <option>Hijo/a</option><option>Nieto/a</option><option>Cónyuge o pareja</option><option>Hermano/a</option>
+                <option>Sobrino/a</option><option>Otro familiar</option><option>Amigo/a o vecino/a</option>
+              </select>
+            </label>
+            <div class="form-row">
+              <label>Tipo de documento *
+                <select name="famDocType">
+                  <option value="">Seleccione…</option>
+                  <option value="CC">Cédula de ciudadanía</option>
+                  <option value="CE">Cédula de extranjería</option>
+                  <option value="PA">Pasaporte</option>
+                  <option value="PPT">Permiso por protección temporal</option>
+                </select>
+              </label>
+              <label>Número de documento * <input name="famDocument" inputmode="numeric" maxlength="20" placeholder="Ej. 1052345678"></label>
+            </div>
+            <div class="form-row">
+              <label>Celular * <input name="famMobile" type="tel" autocomplete="off" maxlength="20" placeholder="Ej. 300 123 4567"></label>
+              <label>Correo electrónico * <input name="famEmail" type="email" autocomplete="off" maxlength="80" placeholder="Ej. jorge@correo.com"></label>
+            </div>
+          </div>
+        </section>
+
         <section class="step" data-title="Acceso" hidden>
           <label>Usuario * <input name="username" autocomplete="username" required placeholder="Letras y números, sin espacios"></label>
           <label>Contraseña *
@@ -151,20 +189,35 @@
   <script src="js/auth.js?v=10"></script>
   <script src="js/db.js?v=10"></script>
   <script src="js/pwa.js?v=13"></script>
-  <script src="js/registro.js?v=11"></script>
+  <script src="js/registro.js?v=12"></script>
   <script>
-    (function () {
+    (async function () {
       const f = document.getElementById('reg-form').elements;
       const { PHONE, EMAIL, docOk } = SAReg;
       const v = (name) => f[name].value.trim();
       const $ = (id) => document.getElementById(id);
-      const self = () => f.selfElder.checked;
+      const self = () => !!f.selfElder?.checked; // sin el paso «Adulto mayor» (invitación) no existe
       // Tres registros con este formulario:
       //   (sin parámetro)   cliente: contrata y registra a su adulto mayor (queda pendiente de alta)
       //   ?para=mi          adulto mayor que se registra a sí mismo: es su propio cliente; solo falta el tipo de sangre
       //   ?para=familiar    familiar responsable: se une a un adulto mayor ya registrado (solicitud al cliente)
-      const mode = new URLSearchParams(location.search).get('para');
+      //   ?para=familiar&invitacion=…   familiar que llega desde el correo que le envió el adulto mayor al
+      //                     registrarse: sus datos vienen rellenados y queda unido sin esperar aprobación
+      const params = new URLSearchParams(location.search);
+      const mode = params.get('para');
       const joining = mode === 'familiar';
+      const token = joining ? params.get('invitacion') : null;
+      let invite = null;
+      if (token) {
+        try {
+          invite = await SAAuth.api('/api/invitations/' + encodeURIComponent(token));
+        } catch (err) {
+          $('invite-note').textContent = err.status === 404
+            ? 'Esta invitación ya se usó o caducó. Puede registrarse igualmente con el documento del adulto mayor.'
+            : err.message;
+          $('invite-note').hidden = false;
+        }
+      }
       const intro = (icon, title, text) => {
         document.title = 'SilverAid — ' + title;
         $('reg-title').textContent = `${icon} ${title}`;
@@ -177,6 +230,15 @@
         $('elder-fields').hidden = true;
         $('self-elder-note').hidden = false;
         $('health-fields').hidden = false;
+      } else if (invite) {
+        intro('👨‍👩‍👧', 'Registro de familiar responsable', `${invite.elderName} le invitó a acompañarle en SilverAid. Revise sus datos y cree su cuenta: quedará unido a su familia al momento.`);
+        $('invite-note').textContent = `👋 Invitación de ${invite.elderName} (${invite.relation}). Solo le faltan su dirección, el usuario y la contraseña.`;
+        $('invite-note').hidden = false;
+        f.name.value = invite.name;
+        f.docType.value = invite.docType;
+        f.document.value = invite.document;
+        f.mobile.value = invite.mobile;
+        f.email.value = invite.email;
       } else if (joining) {
         intro('👨‍👩‍👧', 'Registro de familiar responsable', 'Únase a la familia de un adulto mayor que ya está en SilverAid. Su cuenta queda activa al momento; podrá acompañarle cuando su cliente apruebe la solicitud.');
         $('join-fields').hidden = false;
@@ -203,7 +265,16 @@
         return null;
       };
 
-      if (mode !== 'mi') $('payment-step').remove(); // el comprobante de pago solo lo pide el registro del adulto mayor
+      if (mode !== 'mi') {
+        // El comprobante de pago y la invitación al familiar solo los pide el registro del adulto mayor.
+        $('payment-step').remove();
+        $('family-step').remove();
+      }
+      // Con invitación el adulto mayor ya se conoce: el paso «Adulto mayor» no hace falta.
+      if (invite) document.querySelector('.step[data-title="Adulto mayor"]').remove();
+      const inviting = () => mode === 'mi' && f.inviteFamily.value === 'si';
+      const toggleFamily = () => { $('family-fields').hidden = !inviting(); };
+      if (mode === 'mi') $('invite-q').addEventListener('change', toggleFamily);
       const payment = () => f.paymentFile.files[0];
       const diseases = () => [...[...f.disease].filter((c) => c.checked).map((c) => c.value), ...(v('otherDiseases') ? [v('otherDiseases')] : [])];
 
@@ -219,7 +290,7 @@
             if (!EMAIL.test(v('email'))) return { field: 'email', msg: 'Escriba un correo electrónico válido.' };
             return null;
           },
-          () => {
+          ...(invite ? [] : [() => {
             if (self()) {
               if (!f.elderBloodType.value) return { field: 'elderBloodType', msg: 'Seleccione su tipo de sangre.' };
               return healthProblem(true);
@@ -234,8 +305,19 @@
             if (!f.elderBloodType.value) return { field: 'elderBloodType', msg: 'Seleccione el tipo de sangre del adulto mayor.' };
             if (v('elderEmail') && !EMAIL.test(v('elderEmail'))) return { field: 'elderEmail', msg: 'El correo electrónico del adulto mayor no es válido.' };
             return healthProblem(false);
-          },
+          }]),
           ...(mode === 'mi' ? [() => {
+            if (!inviting()) return null;
+            if (!v('famName')) return { field: 'famName', msg: 'Escriba el nombre y apellidos de su familiar.' };
+            if (!f.famRelation.value) return { field: 'famRelation', msg: 'Seleccione el parentesco de su familiar.' };
+            if (!f.famDocType.value) return { field: 'famDocType', msg: 'Seleccione el tipo de documento de su familiar.' };
+            if (!docOk(f.famDocType.value, f.famDocument.value)) return { field: 'famDocument', msg: 'Revise el número de documento de su familiar.' };
+            if (f.famDocType.value === f.docType.value && v('famDocument').replace(/[.\s]/g, '') === v('document').replace(/[.\s]/g, ''))
+              return { field: 'famDocument', msg: 'El documento de su familiar no puede ser el mismo que el suyo.' };
+            if (!PHONE.test(v('famMobile'))) return { field: 'famMobile', msg: 'Escriba un número de celular válido para su familiar.' };
+            if (!EMAIL.test(v('famEmail'))) return { field: 'famEmail', msg: 'Escriba el correo de su familiar: allí le enviaremos la invitación.' };
+            return null;
+          }, () => {
             if (!payment()) return { field: 'paymentFile', msg: 'Adjunte el comprobante de pago en PDF.' };
             const msg = SAReg.fileProblem(payment(), 'el comprobante de pago');
             return msg ? { field: 'paymentFile', msg } : null;
@@ -244,7 +326,10 @@
         async body() {
           const own = { name: v('name'), docType: f.docType.value, document: v('document'), address: v('address'), mobile: v('mobile'), email: v('email') };
           if (self()) return { ...own, selfElder: true, elderBloodType: f.elderBloodType.value,
-            diseases: diseases(), mobility: f.mobility.value, paymentFile: await SAReg.pdfPayload(payment()) };
+            diseases: diseases(), mobility: f.mobility.value, paymentFile: await SAReg.pdfPayload(payment()),
+            ...(inviting() ? { family: { name: v('famName'), relation: f.famRelation.value, docType: f.famDocType.value,
+              document: v('famDocument'), mobile: v('famMobile'), email: v('famEmail') } } : {}) };
+          if (invite) return { ...own, invitation: token };
           if (joining) return { ...own, relation: f.relation.value, elderDocType: f.elderDocType.value, elderDocument: v('elderDocument') };
           return {
             ...own,
